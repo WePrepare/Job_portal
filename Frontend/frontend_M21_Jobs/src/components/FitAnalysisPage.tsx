@@ -9,8 +9,9 @@ import { Link, useParams } from "react-router-dom";
 
 import { ApiError, ErrorNote, Icon, PageHeader, SkeletonRows } from "@ai/core";
 
-import { errorText, useFitAnalysis } from "../api";
+import { errorText, useCandidateId, useFitAnalysis } from "../api";
 import type { FitGap } from "../types";
+import { SignInNeeded } from "./SignInNeeded";
 
 const NEXT_STEP: Record<string, { to: string; label: string }> = {
   practise: { to: "/mock", label: "Practise this" },
@@ -44,6 +45,7 @@ function Gap({ gap }: { gap: FitGap }) {
 
 export function FitAnalysisPage() {
   const { applicationId } = useParams();
+  const candidate = useCandidateId();
   const fit = useFitAnalysis(applicationId);
   const error = fit.error;
   // A refusal the backend explains in a sentence is an answer, not a crash.
@@ -62,8 +64,23 @@ export function FitAnalysisPage() {
         actions={back}
       />
 
-      <div aria-live="polite" className="mt-6">
-        {fit.isLoading ? (
+      {/* Only this short line is announced; the result itself is not re-read. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {candidate === null
+          ? ""
+          : fit.isLoading
+            ? "Preparing your comparison"
+            : error
+              ? errorText(error)
+              : fit.data
+                ? "Analysis ready"
+                : ""}
+      </p>
+
+      <div className="mt-6">
+        {candidate === null ? (
+          <SignInNeeded />
+        ) : fit.isLoading ? (
           <SkeletonRows label="Preparing your comparison" rows={4} />
         ) : calm ? (
           <div className="panel p-5">
@@ -91,10 +108,12 @@ export function FitAnalysisPage() {
                 </p>
               )}
               {/* The summary often already says this; do not say it twice. */}
-              {fit.data.note && !fit.data.summary.includes(fit.data.note) && <p className="mt-2 text-sm text-ink-soft">{fit.data.note}</p>}
+              {fit.data.note && !(fit.data.summary ?? "").includes(fit.data.note) && (
+                <p className="mt-2 text-sm text-ink-soft">{fit.data.note}</p>
+              )}
             </section>
 
-            {fit.data.summary && (
+            {(fit.data.summary ?? "") !== "" && (
               <section aria-label="Summary">
                 <p className="whitespace-pre-line text-answer text-ink">{fit.data.summary}</p>
               </section>

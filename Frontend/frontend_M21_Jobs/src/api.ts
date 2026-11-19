@@ -27,7 +27,8 @@ export const m21Keys = {
     ["m21", "jobs", candidate, query] as const,
   job: (candidate: string | null, id: string) => ["m21", "job", candidate, id] as const,
   applications: (candidate: string | null) => ["m21", "applications", candidate] as const,
-  fit: (applicationId: string) => ["m21", "fit", applicationId] as const,
+  fit: (candidate: string | null, applicationId: string) =>
+    ["m21", "fit", candidate, applicationId] as const,
   updates: (candidate: string | null) => ["m21", "updates", candidate] as const,
   resumes: (candidate: string | null) => ["m21", "resumes", candidate] as const,
 };
@@ -177,9 +178,13 @@ export function useWithdraw() {
       patchJson<ApplicationStatusOut>(
         `/v1/applications/${applicationId}/withdraw?candidate_id=${encodeURIComponent(candidate ?? "")}`,
       ),
-    onSuccess: () => {
+    // On refusal too ("status already changed"): the screen was out of date.
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ["m21", "applications"] });
       qc.invalidateQueries({ queryKey: ["m21", "fit"] });
+      qc.invalidateQueries({ queryKey: ["m21", "jobs"] });
+      qc.invalidateQueries({ queryKey: ["m21", "job"] });
+      qc.invalidateQueries({ queryKey: ["m21", "updates"] });
     },
   });
 }
@@ -187,8 +192,14 @@ export function useWithdraw() {
 export function useFitAnalysis(applicationId: string | undefined) {
   const candidate = useCandidateId();
   return useQuery({
-    queryKey: m21Keys.fit(applicationId ?? ""),
+    queryKey: m21Keys.fit(candidate, applicationId ?? ""),
     enabled: candidate !== null && Boolean(applicationId),
+    // This GET generates and STORES the analysis server-side (and may call a
+    // language model), so it is fetched once and never refetched behind the
+    // student's back. useWithdraw invalidates it when the application changes.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     // A 409 (round not closed) or 503 is an answer to show, not something to retry.
     retry: false,
     queryFn: () =>

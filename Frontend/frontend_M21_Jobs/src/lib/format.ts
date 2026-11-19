@@ -40,6 +40,11 @@ export function payText(job: JobCard): string {
   return parts.length > 0 ? parts.join(" \u00b7 ") : "Pay not listed";
 }
 
+/** "12 Nov": a short date for a feed. */
+export function shortDay(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
 export function dateText(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
     day: "numeric",

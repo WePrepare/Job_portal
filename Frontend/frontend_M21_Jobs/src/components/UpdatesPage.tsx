@@ -2,10 +2,12 @@
 
 import { Link } from "react-router-dom";
 
-import { EmptyState, ErrorNote, Icon, PageHeader, SkeletonRows, relativeDays } from "@ai/core";
+import { EmptyState, ErrorNote, Icon, PageHeader, SkeletonRows } from "@ai/core";
 
-import { errorText, useJobUpdates } from "../api";
+import { errorText, useCandidateId, useJobUpdates } from "../api";
+import { shortDay } from "../lib/format";
 import type { FeedItem } from "../types";
+import { SignInNeeded } from "./SignInNeeded";
 
 function Item({ item }: { item: FeedItem }) {
   const reminder = item.kind === "reminder";
@@ -36,13 +38,16 @@ function Item({ item }: { item: FeedItem }) {
           )}
         </p>
         <p className="mt-0.5 text-sm text-ink">{item.text}</p>
-        {!reminder && <p className="provenance mt-1">{relativeDays(item.created_at)}</p>}
+        {/* A reminder has no date by design: its `created_at` is just "now", so showing
+            it would claim the reminder was written today. Only stored updates carry one. */}
+        {!reminder && <p className="provenance mt-1">{shortDay(item.created_at)}</p>}
       </div>
     </li>
   );
 }
 
 export function UpdatesPage() {
+  const candidate = useCandidateId();
   const updates = useJobUpdates();
   const items = updates.data ?? [];
   // The backend already sends reminders first; a stable partition keeps that true here.
@@ -58,7 +63,9 @@ export function UpdatesPage() {
         subtitle="Deadlines closing soon on jobs you saved, and notes from your placement cell."
       />
       <section aria-label="Updates" aria-live="polite" className="mt-6">
-        {updates.isLoading ? (
+        {candidate === null ? (
+          <SignInNeeded />
+        ) : updates.isLoading ? (
           <SkeletonRows label="Loading updates" rows={3} />
         ) : updates.error ? (
           <ErrorNote message={errorText(updates.error)} onRetry={() => updates.refetch()} />

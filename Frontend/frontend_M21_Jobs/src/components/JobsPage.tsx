@@ -11,7 +11,7 @@ import { useNavigate, useParams } from "react-router-dom";
 
 import { EmptyState, ErrorNote, Icon, PageHeader, SkeletonRows } from "@ai/core";
 
-import { errorText, useJobs, useSaveJob } from "../api";
+import { errorText, useCandidateId, useJobs, useSaveJob } from "../api";
 import { JOB_TYPE_LABEL } from "../lib/format";
 import { useDebounced } from "../lib/useDebounced";
 import { Tabs } from "../ui/Tabs";
@@ -19,6 +19,7 @@ import type { JobCard, JobDetail as JobDetailData, JobQuery, JobTab, JobType } f
 import { ApplyDialog } from "./ApplyDialog";
 import { JobDetail } from "./JobDetail";
 import { JobList, Pagination } from "./JobList";
+import { SignInNeeded } from "./SignInNeeded";
 
 const PAGE_SIZE = 4;
 
@@ -54,6 +55,12 @@ export function JobsPage() {
   */
   const filterKey = JSON.stringify([tab, q, loc, jobType, ctc, eligibleOnly]);
   const [paging, setPaging] = useState({ key: filterKey, page: 1 });
+  if (paging.key !== filterKey) {
+    // Filters changed: forget the old page for good, so going back to an earlier
+    // filter starts at page 1 too. (Setting state while rendering is React's
+    // supported way to derive state from changing inputs.)
+    setPaging({ key: filterKey, page: 1 });
+  }
   const page = paging.key === filterKey ? paging.page : 1;
   const setPage = (next: number) => setPaging({ key: filterKey, page: next });
 
@@ -67,6 +74,7 @@ export function JobsPage() {
     page,
     page_size: PAGE_SIZE,
   };
+  const candidate = useCandidateId();
   const jobs = useJobs(query);
   const save = useSaveJob();
 
@@ -87,6 +95,14 @@ export function JobsPage() {
 
   const items = jobs.data?.items ?? [];
   const total = jobs.data?.total ?? 0;
+
+  // If the list shrinks under us (a job closed, a save removed from "Saved"),
+  // never point past the last page.
+  useEffect(() => {
+    if (!jobs.data || jobs.isPlaceholderData) return;
+    const last = Math.max(1, Math.ceil(jobs.data.total / PAGE_SIZE));
+    if (page > last) setPaging({ key: filterKey, page: last });
+  }, [jobs.data, jobs.isPlaceholderData, page, filterKey]);
   const selectedId = jobId ?? items[0]?.id;
 
   const toggleSave = (job: JobCard) => save.mutate({ jobId: job.id, saved: !job.saved });
@@ -216,7 +232,9 @@ export function JobsPage() {
         className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]"
       >
         <section aria-label="Results" className="min-w-0">
-          {jobs.isLoading ? (
+          {candidate === null ? (
+            <SignInNeeded />
+          ) : jobs.isLoading ? (
             <SkeletonRows label="Loading jobs" rows={4} />
           ) : jobs.error ? (
             <ErrorNote message={errorText(jobs.error)} onRetry={() => jobs.refetch()} />

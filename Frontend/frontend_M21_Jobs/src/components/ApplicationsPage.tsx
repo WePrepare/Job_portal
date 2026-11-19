@@ -1,14 +1,15 @@
 /** Your applications: where each one stands, and what you can do about it. */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { EmptyState, ErrorNote, Icon, PageHeader, SkeletonRows } from "@ai/core";
 
-import { errorText, useMyApplications, useWithdraw } from "../api";
+import { errorText, useCandidateId, useMyApplications, useWithdraw } from "../api";
 import { dateText } from "../lib/format";
 import { Modal } from "../ui/Modal";
 import type { ApplicationCard, ApplicationStatus } from "../types";
+import { SignInNeeded } from "./SignInNeeded";
 
 const STATUS_LABEL: Record<ApplicationStatus, string> = {
   applied: "Applied",
@@ -27,6 +28,15 @@ const STATUS_TONE: Record<ApplicationStatus, string> = {
   rejected: "border-line bg-surface-sunken text-ink-soft",
   withdrawn: "border-line bg-surface-sunken text-ink-faint",
 };
+
+/** A status this screen does not know (the backend gained one) still renders, neutrally. */
+function statusChip(status: string): { label: string; tone: string } {
+  const known = status as ApplicationStatus;
+  return {
+    label: STATUS_LABEL[known] ?? status.charAt(0).toUpperCase() + status.slice(1),
+    tone: STATUS_TONE[known] ?? "border-line bg-surface-sunken text-ink-soft",
+  };
+}
 
 function WithdrawDialog({
   application,
@@ -85,6 +95,7 @@ function Row({
   onWithdraw: () => void;
 }) {
   const { job, status } = application;
+  const chip = statusChip(status);
   const comparable = status === "applied" || status === "rejected";
   const link = "font-medium text-brand hover:underline";
   return (
@@ -95,9 +106,9 @@ function Row({
           <h2 className="text-base font-semibold text-ink">{job.title}</h2>
         </div>
         <span
-          className={`rounded-full border px-2 py-0.5 text-[0.6875rem] font-medium ${STATUS_TONE[status]}`}
+          className={`rounded-full border px-2 py-0.5 text-[0.6875rem] font-medium ${chip.tone}`}
         >
-          {STATUS_LABEL[status]}
+          {chip.label}
         </span>
       </div>
       <p className="mt-1 text-sm text-ink-soft" data-numeric>
@@ -128,9 +139,28 @@ function Row({
 }
 
 export function ApplicationsPage() {
+  const candidate = useCandidateId();
   const applications = useMyApplications();
   const [withdrawing, setWithdrawing] = useState<ApplicationCard | null>(null);
   const items = applications.data ?? [];
+
+  /*
+    Closing the dialog hands focus back to the row's Withdraw button, which is
+    gone once the application is withdrawn (or its status changed under us).
+    When that happens focus would fall to <body>, so park it on the list.
+  */
+  const listRef = useRef<HTMLElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (withdrawing) {
+      wasOpen.current = true;
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      if (!document.activeElement || document.activeElement === document.body) {
+        listRef.current?.focus();
+      }
+    }
+  }, [withdrawing]);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -143,8 +173,15 @@ export function ApplicationsPage() {
           </Link>
         }
       />
-      <section aria-label="Applications" className="mt-6">
-        {applications.isLoading ? (
+      <section
+        ref={listRef}
+        tabIndex={-1}
+        aria-label="Applications"
+        className="mt-6 outline-none"
+      >
+        {candidate === null ? (
+          <SignInNeeded />
+        ) : applications.isLoading ? (
           <SkeletonRows label="Loading your applications" rows={3} />
         ) : applications.error ? (
           <ErrorNote message={errorText(applications.error)} onRetry={() => applications.refetch()} />

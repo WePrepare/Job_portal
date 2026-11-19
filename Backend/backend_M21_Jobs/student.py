@@ -316,6 +316,9 @@ def apply(
 
     # A fresh M02 answer decides, never the 15-minute browse cache.
     match = upstream.get_match(job.jd_id, body.candidate_id) if job.jd_id is not None else None
+    if job.jd_id is not None and (match is None or not fit.well_formed(match)):
+        # Never store an unverified application: no verdicts would read as "met everything".
+        raise HTTPException(503, "Eligibility check unavailable; try again shortly.")
     state, verdicts = fit.eligibility_of(match)
     if state == fit.NOT_ELIGIBLE:
         raise HTTPException(409, _unmet(verdicts))
@@ -328,7 +331,7 @@ def apply(
         consent_text_version=CONSENT_TEXT_VERSION,
         consent_at=now,
         applied_at=now,
-        verdicts=verdicts,
+        verdicts=verdicts if job.jd_id is not None else None,
         evidence_snapshot=_evidence_snapshot(match, now) if body.cohort_consent else None,
     )
     session.add(application)

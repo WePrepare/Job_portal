@@ -249,7 +249,7 @@ def applicants(job_id: uuid.UUID, officer: Officer, session: SessionDep):
             "resume_id": str(row.resume_id),
             "status": row.status.value,
             "applied_at": row.applied_at.isoformat(),
-            "verdicts": row.verdicts or [],
+            "verdicts": row.verdicts,
         }
         for row in rows
     ]

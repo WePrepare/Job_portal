@@ -602,3 +602,23 @@ def test_withdraw_rules(bare, session, fake_upstream):
     session.add(row)
     session.commit()
     assert _withdraw(bare, app_id).status_code == 409
+
+
+def test_apply_m02_down_is_503_and_stores_nothing(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = None
+    for consent in (False, True):
+        response = _apply(bare, job, cohort_consent=consent)
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Eligibility check unavailable; try again shortly."
+    assert _rows(session) == []
+
+
+def test_apply_job_without_jd_id_stores_null_verdicts(bare, session, fake_upstream):
+    job = _job(session, jd_id=None)
+    assert _apply(bare, job, cohort_consent=True).status_code == 201
+    row = _rows(session)[0]
+    assert row.verdicts is None and row.evidence_snapshot is None
+    officer = {"X-Role": "placement_officer", "X-Candidate-Id": str(uuid.uuid4())}
+    listed = bare.get(f"/v1/jobs/{job.id}/applicants", headers=officer)
+    assert listed.status_code == 200 and listed.json()[0]["verdicts"] is None

@@ -1,10 +1,10 @@
 {
-  "module": "M21",
+  "module": "M22",
   "name": "Jobs",
   "repo": "https://github.com/MNEMOS-PREP/Job_portal",
   "ports": {
-    "backend": 8121,
-    "frontend": 5221
+    "backend": 8122,
+    "frontend": 5222
   },
   "core": {
     "repo": "https://github.com/MNEMOS-PREP/Platform_Core",
@@ -15,7 +15,7 @@
       "module": "M02",
       "name": "JD Parser & Coverage Planner",
       "repo": "https://github.com/MNEMOS-PREP/jd-parser-coverage",
-      "reason": "parses posted criteria and decides eligibility; M21 never reimplements the matcher",
+      "reason": "parses posted criteria and decides eligibility; M22 never reimplements the matcher",
       "on_missing": "Eligibility - needs M02 JD Parser. Jobs can be browsed, but eligibility shows as not assessed.",
       "base_url": "http://127.0.0.1:8102",
       "health_path": "/health",
@@ -35,7 +35,7 @@
       "module": "M04",
       "name": "Skill Graph & MNEMOS Memory",
       "repo": "https://github.com/MNEMOS-PREP/Memory",
-      "reason": "not called by M21 directly: skill coverage reaches the fit analysis through M02, which reads M04 itself",
+      "reason": "not called by M22 directly: skill coverage reaches the fit analysis through M02, which reads M04 itself",
       "on_missing": "Skill coverage - M02 needs M04 Skill Graph for it. Without it the fit score uses the resume evidence only.",
       "base_url": "http://127.0.0.1:8104",
       "health_path": "/health",

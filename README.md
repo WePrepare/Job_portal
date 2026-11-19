@@ -1,4 +1,4 @@
-# M21 - Jobs
+# M22 - Jobs
 
 Part of the [AI Interviewer](https://github.com/MNEMOS-PREP) platform. This
 repo holds one module: job postings from the placement cell, student
@@ -16,7 +16,7 @@ along, post announcements and close the round.
 ## Run it
 
 ```bat
-start.bat       API :8121
+start.bat       API :8122
 ```
 
 Backend by hand:
@@ -27,12 +27,12 @@ python -m venv .venv
 .venv\Scripts\pip install -e ..\..\Platform_Core\python
 .venv\Scripts\pip install -e .[dev]
 .venv\Scripts\python -m pytest
-.venv\Scripts\uvicorn backend_M21_Jobs.app:app --reload --port 8121
+.venv\Scripts\uvicorn backend_M22_Jobs.app:app --reload --port 8122
 ```
 
-`GET /health` returns `{"status":"ok","module":"M21"}`.
+`GET /health` returns `{"status":"ok","module":"M22"}`.
 
-Frontend (standalone on web :5221; proxies to the API on :8121, M01 on :8101 and M02 on :8102):
+Frontend (standalone on web :5222; proxies to the API on :8122, M01 on :8101 and M02 on :8102):
 
 ```bat
 cd Frontend
@@ -50,7 +50,7 @@ Officer: `/jobs/manage`, `/jobs/post`, `/jobs/:jobId/applicants`.
 
 ## Platform shell
 
-The shell mounts the module from `Frontend/frontend_M21_Jobs/src/index.ts` (`m21Routes`), and the
+The shell mounts the module from `Frontend/frontend_M22_Jobs/src/index.ts` (`m22Routes`), and the
 module uses only the shell's design tokens. The edits the shell needs (port, alias, API nouns,
 theme source, module list, route mount) are recorded in `docs/shell-wiring.patch`; apply them in
 the platform repos, they are not part of this one.

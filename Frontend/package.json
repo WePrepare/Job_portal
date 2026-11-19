@@ -7,7 +7,7 @@
     "frontend_*"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace @ai/m21-jobs",
+    "dev": "npm run dev --workspace @ai/m22-jobs",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "tsc --noEmit -p tsconfig.base.json",
     "test": "npm run typecheck"

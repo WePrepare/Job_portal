@@ -1,0 +1,719 @@
+/*
+  Standalone dev only (port 5222): imported by standalone.tsx and nothing else.
+  This is a copy of Platform_Shell/src/theme.css (tokens, base and component
+  layers) so the module looks here the way it looks inside the shell. Inside the
+  shell this file is never loaded; the shell's own theme.css applies, and the
+  module's index.ts imports no CSS. Re-copy from the shell if its tokens change.
+*/
+@import "@ai/core/styles.css";
+
+/* Tailwind scans this module (its only source) for utilities. */
+@source "../";
+
+/*
+  Tailwind v4 auto-detects sources from the importing project only, and every
+  module lives in a sibling repository. Without these the shell renders
+  structurally correct and visually collapsed - the exact failure core's own
+  stylesheet documents for node_modules.
+*/
+
+@theme {
+  /* ── typeface ───────────────────────────────────────────────────────────
+     Geist, bundled (`@fontsource-variable/geist`, imported in main.tsx) so a
+     demo laptop with no network renders the same page. Until 2026-10-03 no
+     face was loaded at all and Windows drew everything in Segoe UI - the
+     single largest reason the product read as dated. */
+  --font-sans: "Inter Variable", "Inter", "Geist Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "Cascadia Code", monospace;
+
+  /* Controls get a little more radius than Tailwind's default; panels get a
+     lot more (`--radius-panel`). Square corners are most of "1980s". */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
+
+  /* ── type ───────────────────────────────────────────────────────────────
+     A real modular scale with negative tracking on the large sizes. The
+     display size exists because the first line of a page should read like a
+     headline rather than a slightly bigger card title. */
+  --text-display: 3.25rem;
+  --text-display--line-height: 1.02;
+  --text-display--letter-spacing: -0.045em;
+
+  --text-title: 2rem;
+  --text-title--line-height: 1.12;
+  --text-title--letter-spacing: -0.03em;
+
+  --text-section: 1.0625rem;
+  --text-section--line-height: 1.35;
+  --text-section--letter-spacing: -0.016em;
+
+  /* M13's transcript. The answer is read, not scanned. */
+  --text-answer: 1.1875rem;
+  --text-answer--line-height: 1.75;
+  --text-answer--letter-spacing: -0.003em;
+
+  /* ── surfaces ───────────────────────────────────────────────────────────
+     The point of the change: canvas is far enough below surface that a panel
+     is legible as a raised object rather than as a rectangle of the same
+     colour with a faint outline. */
+  --color-canvas: #f7f8f4;
+  --color-surface: oklch(1 0 0);
+  --color-surface-sunken: #f1f3ec;
+  --color-line: #dde5dc;
+  --color-line-strong: #c3d0c4;
+
+  --color-ink: #192d28;
+  --color-ink-soft: #55645c;
+  /* 0.56 → 0.52 (2026-10-04, axe): 4.2:1 on the brand-soft and green
+     tints; 4.6:1+ everywhere now. */
+  --color-ink-faint: #68766e;
+
+  /* ── brand ──────────────────────────────────────────────────────────────
+     Enough chroma to survive being a 32px filled square in a dark rail, and
+     dark enough to hold white text at AA. */
+  --color-brand: #176b55;
+  --color-brand-hover: #115240;
+  --color-brand-soft: #e8f3ec;
+  --color-brand-line: #b4d3c2;
+  /* The far end of the brand gradient (logo, primary actions, hero words).
+     Decoration only: nothing in the product MEANS "accent". */
+  --color-accent: #6eaa8a;
+
+  /* ── the rail ───────────────────────────────────────────────────────────
+     Deep indigo rather than neutral charcoal. It is the only chrome that is
+     always on screen, and a grey column beside a grey page is what made the
+     old layout read as unfinished. */
+  --color-rail: #ffffff;
+  --color-rail-line: #dde5dc;
+  --color-rail-ink: #192d28;
+  --color-rail-ink-soft: #55645c;
+  /* Rail states as tokens, not `bg-white/8`: the rail is light in light mode. */
+  --color-rail-hover: #f1f3ec;
+  --color-rail-active: #e8f3ec;
+
+  /* ── depth ──────────────────────────────────────────────────────────────
+     Small, tight, and actually present. `--shadow-card: none` is what made
+     every panel sit flat in the page. */
+  --shadow-card:
+    0 1px 2px rgb(25 45 40 / 0.04);
+  --shadow-raised:
+    0 1px 2px rgb(25 45 40 / 0.05), 0 16px 48px -16px rgb(22 59 39 / 0.18);
+  --shadow-glow: 0 6px 20px -8px rgb(23 107 85 / 0.35);
+
+  --radius-panel: 1.25rem;
+  --ease-out-soft: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* ── M13's evidence marks ───────────────────────────────────────────────
+     Module-invented and load-bearing: the highlight IS that module's
+     argument, so it keeps its own green rather than borrowing the brand. */
+  --color-quote: oklch(0.948 0.062 156);
+  --color-quote-line: oklch(0.63 0.15 156);
+  --color-quote-active: oklch(0.902 0.1 156);
+
+  /* ── M06's conversation ─────────────────────────────────────────────────
+     Module-invented and load-bearing, like M13's marks above: the interview
+     room's measure and its question size. M06 was mounted without them, so
+     until 2026-10-03 the room ran the full width of the window in the shell
+     with every line the same size - the interviewer indistinguishable from
+     the student. */
+  --container-conversation: 46rem;
+  --text-question: 1.1875rem;
+  --text-question--line-height: 1.75rem;
+  --text-question--letter-spacing: -0.012em;
+
+  --color-blocked: oklch(0.951 0.034 25);
+  --color-blocked-line: oklch(0.72 0.11 25);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  /* Dark mode. Tokens are redefined; nothing else in the app knows. */
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --color-canvas: #0f1f1b;
+    --color-surface: #142d27;
+    --color-surface-sunken: #10241f;
+    --color-line: oklch(1 0 0 / 0.08);
+    --color-line-strong: oklch(1 0 0 / 0.15);
+
+    /* The rail sits BELOW canvas in dark mode. Above it, the chrome would be
+       the brightest thing on a dark screen. */
+    --color-rail: #0c1915;
+    --color-rail-line: oklch(1 0 0 / 0.065);
+    --color-rail-ink: #eef4ef;
+    --color-rail-ink-soft: #adc4b8;
+    --color-rail-hover: oklch(1 0 0 / 0.045);
+    --color-rail-active: oklch(1 0 0 / 0.075);
+
+    --color-ink: #eef4ef;
+    --color-ink-soft: #adc4b8;
+    /* 0.615 → 0.66 (2026-10-04, axe): faint text sat at 4.0:1 on the
+       tinted panels (green "what a strong answer covers", amber notices). */
+    --color-ink-faint: #8da89b;
+
+    --color-brand: #2a8a6c;
+    /* Brand as TEXT. The fill reads well behind white, but as a link or label
+       on a dark surface it measured 3.6:1 on brand-soft and 4.1:1 on surface;
+       this lighter step is 6:1+ on both. */
+    --color-brand-ink: #c9f4c8;
+    /* Core's dark on-brand is near-black, for core's lighter dark brand; on
+       this brand it measured 4.17:1. White is 4.6:1. */
+    --color-on-brand: oklch(1 0 0);
+    --color-brand-hover: #35a081;
+    --color-brand-soft: #1b3d33;
+    --color-brand-line: #2f5a4a;
+    --color-accent: #8dcba4;
+
+    --shadow-card: 0 0 0 0 transparent;
+    --shadow-raised: 0 16px 40px -16px oklch(0 0 0 / 0.7);
+    --shadow-glow: 0 8px 28px -8px rgb(42 138 108 / 0.5);
+
+    --color-quote: oklch(0.272 0.055 156);
+    --color-quote-line: oklch(0.66 0.14 156);
+    --color-quote-active: oklch(0.342 0.078 156);
+
+    --color-blocked: oklch(0.272 0.052 25);
+    --color-blocked-line: oklch(0.62 0.13 25);
+
+    /* The verification palette keeps its MEANING and gains contrast. Colour is
+       never the only signal - every state also carries a text label - but a
+       green that reads as grey on a dark surface fails the students who rely
+       on the fast scan. */
+    --color-confirmed: oklch(0.772 0.152 156);
+    --color-confirmed-soft: oklch(0.262 0.052 156);
+    --color-confirmed-line: oklch(0.382 0.082 156);
+
+    --color-reported: oklch(0.792 0.142 76);
+    --color-reported-soft: oklch(0.272 0.052 76);
+    --color-reported-line: oklch(0.402 0.082 76);
+
+    --color-contested: oklch(0.742 0.162 25);
+    --color-contested-soft: oklch(0.272 0.062 25);
+    --color-contested-line: oklch(0.402 0.092 25);
+
+    --color-company: oklch(0.762 0.132 303);
+    --color-company-soft: oklch(0.262 0.052 303);
+    --color-company-line: oklch(0.392 0.072 303);
+
+    --color-mastery-weak: oklch(0.755 0.145 66);
+    --color-mastery-ok: oklch(0.72 0.13 156);
+    --color-mastery-strong: oklch(0.79 0.15 156);
+  }
+
+  /* Two faint washes of the brand at the top of the page: enough that the
+     canvas reads as a lit surface rather than a grey sheet, never enough to
+     tint a panel. Fixed, so it does not scroll away as a stripe. */
+  body {
+    background:
+      radial-gradient(1000px 480px at 30% -12%, rgb(23 107 85 / 0.04), transparent 62%),
+      var(--color-canvas);
+    background-attachment: fixed;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    letter-spacing: -0.005em;
+    /* Geist's single-storey a and tabular-friendly figures read as product UI. */
+    font-feature-settings: "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  :root[data-theme="dark"] body {
+    background:
+      radial-gradient(900px 420px at 40% -14%, rgb(42 138 108 / 0.12), transparent 64%),
+      var(--color-canvas);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: var(--color-brand-soft);
+    color: var(--color-ink);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  /* Every control animates its colour, never its size (layout never moves). */
+  a,
+  button,
+  input,
+  select,
+  textarea {
+    transition-property: color, background-color, border-color, box-shadow, opacity;
+    transition-duration: 140ms;
+    transition-timing-function: var(--ease-out-soft);
+  }
+
+  /* A button keeps its label. Five modules' Btn primitives were flex items
+     with no shrink rule, and beside a `flex-1` paragraph M13's "Score it"
+     collapsed to an empty pill. A button that should flex says so with a
+     utility (`flex-1`), which wins over this. */
+  button {
+    flex-shrink: 0;
+  }
+
+  /* Native selects drew the OS's 1990s arrow in every module. One chevron,
+     the same everywhere; the padding wins over a module's `px-*` so the
+     label never runs under it. */
+  select:not([multiple]) {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b8fa3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.65rem center;
+    background-size: 1rem;
+    padding-inline-end: 2.1rem !important;
+  }
+
+  /* What can be clicked shows the hand. Tailwind v4's preflight stopped
+     doing this for buttons, and about ten buttons across every module put it
+     back by hand, so the rest of them pointed with the arrow. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"],
+  [role="option"],
+  summary,
+  select:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  label:has(> input[type="checkbox"]:not(:disabled)),
+  label:has(> input[type="radio"]:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  /* Keyboard focus is a brand ring, one shape everywhere. The browser's
+     default was a different colour on every surface and vanished on the
+     gradient buttons. `:where` keeps it below a module's own focus utility. */
+  :where(a, button, summary, [role="button"], [role="tab"], [tabindex]):focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  /* Fields focus with a soft brand ring rather than the browser's outline. */
+  input:not([type="checkbox"]):not([type="radio"]):focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--color-brand) 20%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+    }
+  }
+
+  /* Every figure in this product is compared against another figure: report
+     counts, ages, percentages, offsets, round durations. Proportional digits
+     make columns of them jitter. */
+  table,
+  time,
+  [data-numeric] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The rail is a dark surface inside a light document; its scrollbar should
+     not arrive as a bright stripe. */
+  aside {
+    scrollbar-width: thin;
+  }
+}
+
+@layer components {
+  /*
+    The provenance mark. Dates, counts, sources, offsets and checksums are set
+    in mono at a small size wherever they appear, so "where did this come from"
+    is recognisable by SHAPE before it is read. Declared once here rather than
+    in each module, so the shell has exactly one definition instead of
+    whichever copy happened to load last.
+  */
+  .provenance {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: -0.01em;
+    color: var(--color-ink-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rule-label {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--color-ink-faint);
+  }
+
+  /* A panel is a raised surface now, not an outlined rectangle. */
+  .panel {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-card);
+    transition:
+      border-color 150ms var(--ease-out-soft),
+      box-shadow 150ms var(--ease-out-soft);
+  }
+
+  :root[data-theme="dark"] .panel {
+    background-image: linear-gradient(180deg, oklch(1 0 0 / 0.028), transparent 140px);
+  }
+
+  /* A keyboard key, for shortcut hints (⌘K, ↑↓, ↵). */
+  .kbd {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.35rem;
+    height: 1.35rem;
+    padding: 0 0.3rem;
+    border: 1px solid var(--color-line-strong);
+    border-bottom-width: 2px;
+    border-radius: 0.375rem;
+    background: var(--color-surface);
+    color: var(--color-ink-soft);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1;
+  }
+
+  /* The page arrives rather than appears: one short rise, once per route. */
+  .page-in {
+    animation: page-in 220ms var(--ease-out-soft) both;
+  }
+
+  /* A sibling list arriving: each item 40ms after the one before. */
+  .stagger > * {
+    animation: page-in 260ms var(--ease-out-soft) both;
+  }
+  .stagger > *:nth-child(2) { animation-delay: 40ms; }
+  .stagger > *:nth-child(3) { animation-delay: 80ms; }
+  .stagger > *:nth-child(4) { animation-delay: 120ms; }
+  .stagger > *:nth-child(5) { animation-delay: 160ms; }
+  .stagger > *:nth-child(6) { animation-delay: 200ms; }
+
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* ── Page transitions (2026-10-16) ───────────────────────────────────────
+     Every navigation is a view transition (main.tsx). The page used to blink
+     out and rise from blank; now the rail and the top bar stay put, the old
+     page fades as the new one rises into its place, and the rail's highlight
+     slides from the item left to the item chosen. During one, the page's own
+     `.page-in` stands down so the two never compound; without view
+     transitions, `.page-in` is the whole effect, as before. */
+  .vt-page {
+    view-transition-name: page;
+  }
+  .rail-pill {
+    view-transition-name: rail-pill;
+  }
+  :root:active-view-transition .page-in {
+    animation: none;
+  }
+  /* Root holds what does not change between pages; it swaps without a fade. */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+  /* The page box takes its new size at once; only its picture fades. */
+  ::view-transition-group(page) {
+    animation: none;
+  }
+  ::view-transition-old(page) {
+    animation: vt-page-out 130ms var(--ease-out-soft) both;
+  }
+  ::view-transition-new(page) {
+    animation: vt-page-in 260ms var(--ease-out-soft) 50ms both;
+  }
+  ::view-transition-group(rail-pill) {
+    animation-duration: 280ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes vt-page-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes vt-page-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  /* Light and dark cross-fade (lib/theme.ts), where they used to snap. The
+     whole window is one picture for it: the page and the pill drop their
+     names, so nothing slides while the colours change. */
+  :root.theme-fading .vt-page,
+  :root.theme-fading .rail-pill {
+    view-transition-name: none;
+  }
+  :root.theme-fading::view-transition-old(root) {
+    animation: vt-fade-out 300ms var(--ease-out-soft) both;
+  }
+  :root.theme-fading::view-transition-new(root) {
+    animation: vt-fade-in 300ms var(--ease-out-soft) both;
+  }
+  @keyframes vt-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes vt-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation: none !important;
+    }
+  }
+
+  /* ── Overlays arrive (2026-10-16) ────────────────────────────────────────
+     A dialog used to appear whole in one frame, its backdrop with it. The
+     backdrop now fades in and the panel rises and settles from 98 %; closing
+     stays instant, because a dismissed thing should be gone. */
+  .scrim-in {
+    animation: scrim-in 160ms var(--ease-out-soft) both;
+  }
+  .dialog-in {
+    animation: dialog-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  /* The phone's "More" sheet, from the bottom edge. */
+  .drawer-up {
+    animation: drawer-up 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  /* M15's own modal class (its Overlay.tsx), as its standalone theme has it,
+     so its dialogs move the same in the shell. */
+  .sheet-in {
+    animation: sheet-in 160ms var(--ease-out-soft) both;
+  }
+  @keyframes scrim-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+  @keyframes drawer-up {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+  }
+  @keyframes sheet-in {
+    from {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.99);
+    }
+  }
+
+  /* ── The loading bar (ui/TopProgress.tsx) ───────────────────────────────── */
+  .top-progress {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 70;
+    height: 2px;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 240ms var(--ease-out-soft);
+  }
+  .top-progress.is-on {
+    opacity: 1;
+  }
+  .top-progress.is-on::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, var(--color-brand), transparent);
+    animation: top-progress 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+  @keyframes top-progress {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-surface-sunken) 25%,
+      var(--color-line) 37%,
+      var(--color-surface-sunken) 63%
+    );
+    background-size: 400% 100%;
+    animation: skeleton-sweep 1.4s ease-in-out infinite;
+    border-radius: 6px;
+  }
+
+  @keyframes skeleton-sweep {
+    0% {
+      background-position: 100% 50%;
+    }
+    100% {
+      background-position: 0 50%;
+    }
+  }
+
+  /*
+    M13's evidence highlight. A tint plus an underline, never a solid block:
+    the text under it has to stay comfortably readable, because reading it is
+    the entire point.
+  */
+  .quote-mark {
+    /* A <mark> defaults to black text: 1.9:1 on the dark quote green. */
+    color: inherit;
+    background: var(--color-quote);
+    box-shadow: inset 0 -2px 0 var(--color-quote-line);
+    border-radius: 3px;
+    padding: 0.05em 0.05em;
+    transition: background 140ms var(--ease-out-soft);
+  }
+
+  .quote-mark-active {
+    background: var(--color-quote-active);
+    box-shadow: inset 0 -2px 0 var(--color-quote-line);
+  }
+
+  /*
+    A neutralised passage. Struck AND labelled AND tinted - three signals,
+    because "we ignored this part of your answer" is a claim that has to
+    survive a monochrome screen and a screen reader.
+  */
+  .blocked-mark {
+    background: var(--color-blocked);
+    box-shadow: inset 0 -2px 0 var(--color-blocked-line);
+    text-decoration: line-through;
+    text-decoration-color: var(--color-blocked-line);
+    border-radius: 3px;
+  }
+}
+
+/*
+  The brand gradient, as utilities so variants work (`hover:`, `dark:`).
+  Decoration for the logo, the primary action and a hero's key words - the
+  verification palette and the mastery ramp never use it.
+*/
+@utility bg-brand-gradient {
+  background-image: linear-gradient(
+    135deg,
+    var(--color-brand) 0%,
+    color-mix(in oklch, var(--color-brand) 60%, var(--color-accent)) 100%
+  );
+}
+
+@utility text-gradient {
+  background-image: linear-gradient(100deg, var(--color-brand) 10%, var(--color-accent) 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* A hairline grid that fades out: the hero's texture, nothing more. */
+@utility bg-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in oklch, var(--color-line) 70%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklch, var(--color-line) 70%, transparent) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, black 30%, transparent 75%);
+}
+
+/*
+  M06's transcript primitives, ported with its tokens (the shell imports no
+  module stylesheet - see the head of this file). The three dots are spec §8:
+  under 800 ms nothing changes; past it, dots and no text.
+*/
+@layer components {
+  .turn-interviewer {
+    font-size: var(--text-question);
+    line-height: var(--text-question--line-height);
+    letter-spacing: var(--text-question--letter-spacing);
+    color: var(--color-ink);
+  }
+
+  .turn-candidate {
+    font-size: 0.9375rem;
+    line-height: 1.65;
+    color: var(--color-ink);
+  }
+
+  .thinking-dot {
+    display: inline-block;
+    height: 0.375rem;
+    width: 0.375rem;
+    border-radius: 9999px;
+    background: var(--color-session-thinking);
+    animation: thinking 1.4s ease-in-out infinite;
+  }
+  .thinking-dot:nth-child(2) { animation-delay: 0.2s; }
+  .thinking-dot:nth-child(3) { animation-delay: 0.4s; }
+
+  @keyframes thinking {
+    0%, 100% { opacity: 0.25; transform: translateY(0); }
+    50% { opacity: 1; transform: translateY(-2px); }
+  }
+
+  .status-dot {
+    display: inline-block;
+    height: 0.5rem;
+    width: 0.5rem;
+    flex-shrink: 0;
+    border-radius: 9999px;
+  }
+
+  /* A live status breathes; a paused one does not. */
+  .status-dot-live {
+    box-shadow: 0 0 0 0 currentColor;
+    animation: status-pulse 2s ease-out infinite;
+  }
+  @keyframes status-pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in oklch, currentColor 55%, transparent); }
+    100% { box-shadow: 0 0 0 7px transparent; }
+  }
+}
+
+/*
+  Brand-coloured TEXT in dark mode uses the lighter brand-ink (see the dark
+  tokens). Unlayered on purpose: it has to win over Tailwind's layered
+  `text-brand` utility without touching the fill, which stays `--color-brand`.
+*/
+:root[data-theme="dark"] .text-brand,
+:root[data-theme="dark"] .hover\:text-brand:hover {
+  color: var(--color-brand-ink);
+}
+

@@ -4,7 +4,7 @@
    m11: 8111,
    m13: 8113,
    m15: 8115,
-+  m21: 8121,
++  m22: 8122,
  } as const;
  type Mod = keyof typeof API;
  
@@ -12,7 +12,7 @@
    "@ai/m11": sibling("Voice_Engine_main/Frontend/frontend_M11_Voice_Engine/src/index.ts"),
    "@ai/m13": sibling("Evaluation_Engine/Frontend/frontend_M13_Evaluation_Engine/src/index.ts"),
    "@ai/m15": sibling("Company_Guider/Frontend/frontend_M15_Company_Guider/src/index.ts"),
-+  "@ai/m21": sibling("Job_portal/Frontend/frontend_M21_Jobs/src/index.ts"),
++  "@ai/m22": sibling("Job_portal/Frontend/frontend_M22_Jobs/src/index.ts"),
  };
  
  /**
@@ -20,13 +20,13 @@
    companies: "m15",
    experiences: "m15",
    submissions: "m15",
-+  // M21 Jobs (2026-11-19): placement jobs, applications, the job-updates feed, and the
-+  // officer's postings. None of these nouns is claimed above. M21 serves no /v1/deps, so it
++  // M22 Jobs (2026-11-19): placement jobs, applications, the job-updates feed, and the
++  // officer's postings. None of these nouns is claimed above. M22 serves no /v1/deps, so it
 +  // has no SCREEN_OWNER entry: a /jobs screen asking /v1/deps keeps the default route.
-+  jobs: "m21",
-+  applications: "m21",
-+  "job-updates": "m21",
-+  officer: "m21",
++  jobs: "m22",
++  applications: "m22",
++  "job-updates": "m22",
++  officer: "m22",
    /*
      The one genuine collision: every module serves /v1/deps, because each
      module answers "what am I missing" for itself. Only M13's DepsPage is
@@ -36,7 +36,7 @@
        "@ai/m10": ["../Aptitude_OA_Engine/Frontend/frontend_M10_Aptitude_OA_Engine/src/index.ts"],
        "@ai/m11": ["../Voice_Engine/Frontend/frontend_M11_Voice_Engine/src/index.ts"],
        "@ai/m13": ["../Evaluation_Engine/Frontend/frontend_M13_Evaluation_Engine/src/index.ts"],
-+      "@ai/m21": ["../Job_portal/Frontend/frontend_M21_Jobs/src/index.ts"],
++      "@ai/m22": ["../Job_portal/Frontend/frontend_M22_Jobs/src/index.ts"],
        "@ai/m15": ["../Final_Year_Project/Frontend/frontend_M15_Company_Guider/src/index.ts"]
      }
    },
@@ -46,7 +46,7 @@
  @source "../../Voice_Engine_main/Frontend/frontend_M11_Voice_Engine/src";
  @source "../../Evaluation_Engine/Frontend/frontend_M13_Evaluation_Engine/src";
  @source "../../Company_Guider/Frontend/frontend_M15_Company_Guider/src";
-+@source "../../Job_portal/Frontend/frontend_M21_Jobs/src";
++@source "../../Job_portal/Frontend/frontend_M22_Jobs/src";
  
  @theme {
    /* ── typeface ───────────────────────────────────────────────────────────
@@ -56,7 +56,7 @@
      { "module": "M13", "name": "Evaluation Engine", "repo": "https://github.com/MNEMOS-PREP/Evaluation_Engine", "base_url": "http://127.0.0.1:8113", "health_path": "/health", "required": true, "reason": "the /score, /turns, /rubrics, /calibration, /disputes screens", "on_missing": "Evaluation - needs M13. The stage is listed on the overview and does not open." },
      { "module": "M01", "name": "Resume Ingestion", "repo": "https://github.com/MNEMOS-PREP/resume-ingestion", "base_url": "http://127.0.0.1:8101", "health_path": "/health", "required": true, "reason": "the /resume and /resumes/:id screens", "on_missing": "Resume - needs M01. The stage is listed on the overview and does not open." },
      { "module": "M02", "name": "JD Parser & Coverage Planner", "repo": "https://github.com/MNEMOS-PREP/jd-parser-coverage", "base_url": "http://127.0.0.1:8102", "health_path": "/health", "required": true, "reason": "the /jd and /jds/:id screens", "on_missing": "Job description - needs M02. The stage is listed on the overview and does not open." },
-+    { "module": "M21", "name": "Jobs", "repo": "https://github.com/MNEMOS-PREP/Job_portal", "base_url": "http://127.0.0.1:8121", "health_path": "/health", "required": true, "reason": "the /jobs screens: placement jobs and applications", "on_missing": "Jobs - needs M21. The stage is listed on the overview and does not open." },
++    { "module": "M22", "name": "Jobs", "repo": "https://github.com/MNEMOS-PREP/Job_portal", "base_url": "http://127.0.0.1:8122", "health_path": "/health", "required": true, "reason": "the /jobs screens: placement jobs and applications", "on_missing": "Jobs - needs M22. The stage is listed on the overview and does not open." },
      { "module": "M15", "name": "Company Guider", "repo": "https://github.com/MNEMOS-PREP/Company_Guider", "base_url": "http://127.0.0.1:8115", "health_path": "/health", "required": true, "reason": "the /companies screens", "on_missing": "Company prep - needs M15. The stage is listed on the overview and does not open." },
      { "module": "M06", "name": "Mock Interview Engine", "repo": "https://github.com/MNEMOS-PREP/Mock_Interview_Engine", "base_url": "http://127.0.0.1:8106", "health_path": "/health", "required": true, "reason": "the /mock screens - the front door", "on_missing": "Mock interview - needs M06. The stage is listed on the overview and does not open." },
      { "module": "M10", "name": "Aptitude / OA Engine", "repo": "https://github.com/MNEMOS-PREP/Aptitude_OA_Engine", "base_url": "http://127.0.0.1:8110", "health_path": "/health", "required": false, "reason": "the /oa screens: timed aptitude practice", "on_missing": "Aptitude practice - needs M10. Everything else works without it." },
@@ -66,7 +66,7 @@
  import { m11Routes } from "@ai/m11";
  import { m13Routes } from "@ai/m13";
  import { m15Routes } from "@ai/m15";
-+import { m21Routes } from "@ai/m21";
++import { m22Routes } from "@ai/m22";
  
  import { Frame, type FrameNavGroup, type FrameNavItem } from "./ui/Frame";
  import { Answers } from "./pages/Answers";
@@ -100,7 +100,7 @@
  
  function isStudentOnly(path: string): boolean {
    if (STAFF_TOO.has(path)) return false;
-+  // M21: /jobs is a student's page, but its posting screens are the placement cell's.
++  // M22: /jobs is a student's page, but its posting screens are the placement cell's.
 +  if (/^\/jobs\/(post|manage|[^/]+\/applicants)$/.test(path)) return false;
    return STUDENT_ONLY.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
  }
@@ -109,7 +109,7 @@
          {m11Routes}
          {m13Routes}
          {m15Routes}
-+        {m21Routes}
++        {m22Routes}
  
          {PLACEHOLDERS.map((m) => (
            <Route key={m.id} path={m.path} element={<NotBuilt name={m.name} blurb={m.blurb} />} />
@@ -119,10 +119,10 @@
    M18   Integrity & Proctoring               8118      5218        3      E2
    M19   Reports & Dashboards                 8119      5219        2-4    E3
    M20   Course Viva (lab & course viva)      8120      5220        3      E3
-+  M21   Jobs (placement job portal)          8121      5221        3      E3
++  M22   Jobs (placement job portal)          8122      5222        3      E3
  
 -  M20 is the first module past the original nineteen; the formula holds.
-+  M20 and M21 are past the original nineteen; the formula holds.
++  M20 and M22 are past the original nineteen; the formula holds.
  
  INTERNAL / OPS APPS - 83xx
  -------------------------------------------------------------------------------

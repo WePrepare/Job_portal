@@ -34,7 +34,7 @@ function VerdictChip({ verdict }: { verdict: Verdict }) {
       <li className={`${chipBase} border-confirmed-line bg-confirmed-soft text-confirmed`}>
         <Icon name="checkCircle" size={12} className="mt-0.5 shrink-0" />
         <span>
-          <span className="sr-only">Met. </span>
+          <span className="font-semibold">Met: </span>
           {text}
         </span>
       </li>
@@ -45,7 +45,7 @@ function VerdictChip({ verdict }: { verdict: Verdict }) {
       <li className={`${chipBase} border-contested-line bg-contested-soft text-contested`}>
         <Icon name="alert" size={12} className="mt-0.5 shrink-0" />
         <span>
-          <span className="sr-only">Not met. </span>
+          <span className="font-semibold">Not met: </span>
           {text}
         </span>
       </li>

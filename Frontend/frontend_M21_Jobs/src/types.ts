@@ -181,13 +181,29 @@ export interface ResumeSummary {
   page_count: number;
 }
 
-/** The job the officer endpoints return (the slice this module reads). */
-export interface OfficerJob {
+/** The slice of the job that the officer's write endpoints return. */
+export interface PostedJob {
   id: string;
   title: string;
   company_name: string;
   status: JobStatus;
   round_closed_at: string | null;
+}
+
+/** `GET /v1/officer/jobs[/{id}]`: one posting as the officer's list shows it. */
+export interface OfficerJob {
+  id: string;
+  company_name: string;
+  title: string;
+  job_type: JobType;
+  location: string;
+  work_mode: WorkMode;
+  deadline: string;
+  status: JobStatus;
+  round_closed_at: string | null;
+  /** Applications that are not withdrawn. */
+  applicant_count: number;
+  created_at: string;
 }
 
 /** `POST /v1/jobs/{id}/updates` */

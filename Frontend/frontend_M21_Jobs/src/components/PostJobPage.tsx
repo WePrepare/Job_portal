@@ -28,7 +28,10 @@ export function PostJobPage() {
   const [invalidAttempts, setInvalidAttempts] = useState(0);
   const refusalRef = useRef<HTMLDivElement>(null);
 
-  const change = (patch: Partial<JobFormState>) => setForm((current) => ({ ...current, ...patch }));
+  const change = (patch: Partial<JobFormState>) => {
+    if (post.isError) post.reset(); // the old refusal is about the old answers
+    setForm((current) => ({ ...current, ...patch }));
+  };
   const allErrors = validateJobForm(form);
   // Messages appear once the officer has tried to submit, then follow every keystroke.
   const errors = submitted ? allErrors : {};
@@ -50,13 +53,15 @@ export function PostJobPage() {
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     setSubmitted(true);
-    if (Object.keys(allErrors).length > 0) {
+    // Recomputed now, not taken from the last render: a near-future deadline may have passed.
+    const current = validateJobForm(form);
+    if (Object.keys(current).length > 0) {
       setInvalidAttempts((n) => n + 1);
       return;
     }
     post.mutate(toJobIn(form), {
       onSuccess: (job) =>
-        navigate(`/jobs/${job.id}/applicants`, { state: { title: job.title, company: job.company_name } }),
+        navigate(`/jobs/${job.id}/applicants`),
     });
   };
 

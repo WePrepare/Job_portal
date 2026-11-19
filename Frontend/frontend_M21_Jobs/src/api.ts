@@ -22,6 +22,7 @@ import type {
   JobIn,
   JobQuery,
   OfficerJob,
+  PostedJob,
   PostedUpdate,
   ResumeSummary,
 } from "./types";
@@ -35,6 +36,8 @@ export const m21Keys = {
   fit: (candidate: string | null, applicationId: string) =>
     ["m21", "fit", candidate, applicationId] as const,
   updates: (candidate: string | null) => ["m21", "updates", candidate] as const,
+  officerJobs: () => ["m21", "officer-jobs"] as const,
+  officerJob: (jobId: string) => ["m21", "officer-job", jobId] as const,
   applicants: (jobId: string) => ["m21", "applicants", jobId] as const,
   resumes: (candidate: string | null) => ["m21", "resumes", candidate] as const,
 };
@@ -299,16 +302,41 @@ export function useApplicants(jobId: string | undefined) {
   });
 }
 
+/** The officer's own list and read of postings (cell-wide, newest first). */
+export function useOfficerJobs() {
+  const staff = useIsStaff();
+  return useQuery({
+    queryKey: m21Keys.officerJobs(),
+    enabled: staff,
+    queryFn: () => officerRequest<OfficerJob[]>("GET", "/v1/officer/jobs"),
+  });
+}
+
+export function useOfficerJob(jobId: string | undefined) {
+  const staff = useIsStaff();
+  return useQuery({
+    queryKey: m21Keys.officerJob(jobId ?? ""),
+    enabled: staff && Boolean(jobId),
+    // A 404 is an answer ("no such posting"), not something to retry.
+    retry: false,
+    queryFn: () => officerRequest<OfficerJob>("GET", `/v1/officer/jobs/${jobId}`),
+  });
+}
+
 function invalidateAfterJobChange(qc: ReturnType<typeof useQueryClient>) {
-  qc.invalidateQueries({ queryKey: ["m21", "jobs"] });
-  qc.invalidateQueries({ queryKey: ["m21", "job"] });
-  qc.invalidateQueries({ queryKey: ["m21", "updates"] });
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["m21", "jobs"] }),
+    qc.invalidateQueries({ queryKey: ["m21", "job"] }),
+    qc.invalidateQueries({ queryKey: ["m21", "updates"] }),
+    qc.invalidateQueries({ queryKey: m21Keys.officerJobs() }),
+    qc.invalidateQueries({ queryKey: ["m21", "officer-job"] }),
+  ]);
 }
 
 export function usePostJob() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: JobIn) => officerRequest<OfficerJob>("POST", "/v1/jobs", body),
+    mutationFn: (body: JobIn) => officerRequest<PostedJob>("POST", "/v1/jobs", body),
     onSettled: () => invalidateAfterJobChange(qc),
   });
 }
@@ -316,7 +344,7 @@ export function usePostJob() {
 export function useCloseJob() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (jobId: string) => officerRequest<OfficerJob>("POST", `/v1/jobs/${jobId}/close`),
+    mutationFn: (jobId: string) => officerRequest<PostedJob>("POST", `/v1/jobs/${jobId}/close`),
     onSettled: () => invalidateAfterJobChange(qc),
   });
 }
@@ -325,11 +353,12 @@ export function useCloseRound() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (jobId: string) =>
-      officerRequest<OfficerJob>("POST", `/v1/jobs/${jobId}/close-round`),
-    onSettled: () => {
-      invalidateAfterJobChange(qc);
-      qc.invalidateQueries({ queryKey: ["m21", "fit"] });
-    },
+      officerRequest<PostedJob>("POST", `/v1/jobs/${jobId}/close-round`),
+    onSettled: () =>
+      Promise.all([
+        invalidateAfterJobChange(qc),
+        qc.invalidateQueries({ queryKey: ["m21", "fit"] }),
+      ]),
   });
 }
 
@@ -341,11 +370,15 @@ export function useSetApplicationStatus(jobId: string | undefined) {
         status,
       }),
     // On refusal too: a 409 means the list on screen was out of date.
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: m21Keys.applicants(jobId ?? "") });
-      qc.invalidateQueries({ queryKey: ["m21", "applications"] });
-      qc.invalidateQueries({ queryKey: ["m21", "updates"] });
-    },
+    // Returned, so the mutation stays pending until the refetch lands.
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: m21Keys.applicants(jobId ?? "") }),
+        qc.invalidateQueries({ queryKey: ["m21", "applications"] }),
+        qc.invalidateQueries({ queryKey: ["m21", "updates"] }),
+        qc.invalidateQueries({ queryKey: m21Keys.officerJobs() }),
+        qc.invalidateQueries({ queryKey: ["m21", "officer-job"] }),
+      ]),
   });
 }
 

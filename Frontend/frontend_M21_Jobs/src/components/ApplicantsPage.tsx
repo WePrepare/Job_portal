@@ -1,7 +1,7 @@
 /** Applicants for one job (placement staff): review, move along, close the round, post an update. */
 
 import { useId, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import {
   EmptyState,
@@ -18,11 +18,13 @@ import {
   useApplicants,
   useCloseJob,
   useCloseRound,
+  useOfficerJob,
   usePostJobUpdate,
   useSetApplicationStatus,
 } from "../api";
 import { ApplicantRow } from "./ApplicantRow";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { JobStatusChip, RoundClosedChip } from "./ManageJobsPage";
 import { StaffOnly } from "./StaffOnly";
 
 const UPDATE_MAX = 500;
@@ -68,6 +70,7 @@ function UpdateBox({ jobId }: { jobId: string }) {
           onChange={(event) => {
             setText(event.target.value);
             setPosted(false);
+            if (post.isError) post.reset();
           }}
           aria-labelledby={labelId}
           aria-describedby={counterId}
@@ -102,7 +105,7 @@ function UpdateBox({ jobId }: { jobId: string }) {
 export function ApplicantsPage() {
   const staff = isStaff(useSession());
   const { jobId } = useParams();
-  const location = useLocation();
+  const job = useOfficerJob(jobId);
   const applicants = useApplicants(jobId);
   const setStatus = useSetApplicationStatus(jobId);
   const closeRound = useCloseRound();
@@ -111,53 +114,66 @@ export function ApplicantsPage() {
 
   if (!staff) return <StaffOnly />;
 
-  const title = (location.state as { title?: string } | null)?.title;
+  const title = job.data?.title;
   const rows = applicants.data ?? [];
   const movingId = setStatus.isPending ? setStatus.variables?.applicationId : undefined;
   const failedId = setStatus.isError ? setStatus.variables?.applicationId : undefined;
-  const closed = closeJob.isSuccess;
-  const roundClosed = closeRound.isSuccess;
+  // From the server, so they survive a reload.
+  const closed = job.data?.status === "closed";
+  const roundClosed = Boolean(job.data?.round_closed_at);
+  const count = job.data?.applicant_count ?? rows.length;
 
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        eyebrow={closed ? "Job closed" : undefined}
+        eyebrow={job.data ? job.data.company_name : undefined}
         title={title ? `${title}: applicants` : "Applicants"}
-        subtitle={applicants.data ? `${rows.length} ${rows.length === 1 ? "applicant" : "applicants"}` : undefined}
+        subtitle={
+          job.data || applicants.data
+            ? `${count} ${count === 1 ? "applicant" : "applicants"}`
+            : undefined
+        }
         actions={
           <Link to="/jobs" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
             <Icon name="arrowLeft" size={14} /> All jobs
           </Link>
         }
       >
+        {job.error && (
+          <p className="mt-3 text-sm text-ink-soft">
+            This posting couldn&apos;t be loaded. It may have been removed, or you may not have
+            access to it.
+          </p>
+        )}
+        {job.data && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <JobStatusChip status={job.data.status} />
+            {roundClosed && <RoundClosedChip />}
+          </div>
+        )}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button
             type="button"
             className={outlineButton}
-            disabled={roundClosed}
+            disabled={roundClosed || !job.data}
             onClick={() => {
               closeRound.reset();
               setConfirm("round");
             }}
           >
-            Close shortlist round
+            {roundClosed ? "Round closed" : "Close shortlist round"}
           </button>
           <button
             type="button"
             className={outlineButton}
-            disabled={closed}
+            disabled={closed || !job.data}
             onClick={() => {
               closeJob.reset();
               setConfirm("job");
             }}
           >
-            Close job
+            {closed ? "Job closed" : "Close job"}
           </button>
-          <p aria-live="polite" className="text-sm text-confirmed">
-            {roundClosed ? "Round closed" : ""}
-            {roundClosed && closed ? ". " : ""}
-            {closed ? "Job closed" : ""}
-          </p>
         </div>
       </PageHeader>
 

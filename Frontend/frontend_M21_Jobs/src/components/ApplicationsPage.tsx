@@ -1,0 +1,179 @@
+/** Your applications: where each one stands, and what you can do about it. */
+
+import { useId, useState } from "react";
+import { Link } from "react-router-dom";
+
+import { EmptyState, ErrorNote, Icon, PageHeader, SkeletonRows } from "@ai/core";
+
+import { errorText, useMyApplications, useWithdraw } from "../api";
+import { dateText } from "../lib/format";
+import { Modal } from "../ui/Modal";
+import type { ApplicationCard, ApplicationStatus } from "../types";
+
+const STATUS_LABEL: Record<ApplicationStatus, string> = {
+  applied: "Applied",
+  shortlisted: "Shortlisted",
+  interview: "Interview",
+  offer: "Offer",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+};
+
+const STATUS_TONE: Record<ApplicationStatus, string> = {
+  applied: "border-line bg-surface-sunken text-ink-soft",
+  shortlisted: "border-brand-line bg-brand-soft text-brand",
+  interview: "border-brand-line bg-brand-soft text-brand",
+  offer: "border-confirmed-line bg-confirmed-soft text-confirmed",
+  rejected: "border-line bg-surface-sunken text-ink-soft",
+  withdrawn: "border-line bg-surface-sunken text-ink-faint",
+};
+
+function WithdrawDialog({
+  application,
+  onClose,
+}: {
+  application: ApplicationCard;
+  onClose: () => void;
+}) {
+  const headingId = useId();
+  const withdraw = useWithdraw();
+  return (
+    <Modal open onClose={onClose} labelledBy={headingId} dismissable={!withdraw.isPending}>
+      <div className="p-6">
+        <h2 id={headingId} className="text-section font-semibold tracking-tight text-ink">
+          Withdraw your application?
+        </h2>
+        <p className="mt-2 text-sm text-ink-soft">
+          {application.job.title} at {application.job.company_name}. The placement cell will see it
+          as withdrawn, and you can't undo this.
+        </p>
+        <div aria-live="polite" className="mt-3 min-h-5">
+          {withdraw.error && (
+            <p role="alert" className="text-sm text-contested">
+              {errorText(withdraw.error)}
+            </p>
+          )}
+        </div>
+        <div className="mt-2 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={withdraw.isPending}
+            className="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-sunken disabled:opacity-50"
+          >
+            Keep it
+          </button>
+          <button
+            type="button"
+            disabled={withdraw.isPending}
+            onClick={() => withdraw.mutate(application.application_id, { onSuccess: onClose })}
+            className="rounded-lg bg-brand px-5 py-2 text-sm font-medium text-on-brand hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {withdraw.isPending ? "Withdrawing…" : "Withdraw"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function Row({
+  application,
+  onWithdraw,
+}: {
+  application: ApplicationCard;
+  onWithdraw: () => void;
+}) {
+  const { job, status } = application;
+  const comparable = status === "applied" || status === "rejected";
+  const link = "font-medium text-brand hover:underline";
+  return (
+    <li className="panel p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-ink-soft">{job.company_name}</p>
+          <h2 className="text-base font-semibold text-ink">{job.title}</h2>
+        </div>
+        <span
+          className={`rounded-full border px-2 py-0.5 text-[0.6875rem] font-medium ${STATUS_TONE[status]}`}
+        >
+          {STATUS_LABEL[status]}
+        </span>
+      </div>
+      <p className="mt-1 text-sm text-ink-soft" data-numeric>
+        Applied {dateText(application.applied_at)} &middot; Deadline {dateText(job.deadline)}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+        <Link to={`/jobs/${job.id}`} className={link}>
+          View job
+        </Link>
+        {comparable && (
+          <Link to={`/applications/${application.application_id}/fit`} className={link}>
+            How your profile compares
+          </Link>
+        )}
+        {status === "applied" && (
+          <button
+            type="button"
+            onClick={onWithdraw}
+            aria-label={`Withdraw application for ${job.title} at ${job.company_name}`}
+            className="font-medium text-ink-soft hover:text-ink hover:underline"
+          >
+            Withdraw
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function ApplicationsPage() {
+  const applications = useMyApplications();
+  const [withdrawing, setWithdrawing] = useState<ApplicationCard | null>(null);
+  const items = applications.data ?? [];
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeader
+        title="My applications"
+        subtitle="Where each application stands."
+        actions={
+          <Link to="/jobs" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
+            <Icon name="arrowLeft" size={14} /> All jobs
+          </Link>
+        }
+      />
+      <section aria-label="Applications" className="mt-6">
+        {applications.isLoading ? (
+          <SkeletonRows label="Loading your applications" rows={3} />
+        ) : applications.error ? (
+          <ErrorNote message={errorText(applications.error)} onRetry={() => applications.refetch()} />
+        ) : items.length === 0 ? (
+          <EmptyState
+            title="No applications yet"
+            action={
+              <Link to="/jobs" className="text-sm font-medium text-brand hover:underline">
+                Browse jobs
+              </Link>
+            }
+          >
+            When you apply to a job, it will show up here.
+          </EmptyState>
+        ) : (
+          <ul className="space-y-3">
+            {items.map((application) => (
+              <Row
+                key={application.application_id}
+                application={application}
+                onWithdraw={() => setWithdrawing(application)}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+      {withdrawing && (
+        <WithdrawDialog application={withdrawing} onClose={() => setWithdrawing(null)} />
+      )}
+    </div>
+  );
+}

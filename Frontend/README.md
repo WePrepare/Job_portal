@@ -8,3 +8,5 @@ Student screens for the job portal (`@ai/m21-jobs`). The platform shell mounts `
     npm run build
 
 Standalone only: `/v1/resumes` proxies to M01 (:8101) and `/v1/jds` to M02 (:8102).
+
+Routes exported by `m21Routes`: `/jobs`, `/jobs/:jobId`, `/applications`, `/applications/:applicationId/fit`, `/updates`.

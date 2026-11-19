@@ -9,11 +9,19 @@ from __future__ import annotations
 
 import math
 import statistics
+from decimal import ROUND_HALF_UP, Decimal
 
 from pydantic import BaseModel, ConfigDict
 
 #: Fewest scored applicants for which any comparison is shown.
 MIN_COHORT = 5
+
+#: A skill is listed only when at least this many scored applicants evidence it,
+#: so a rate never points at one anonymous person.
+MIN_SKILL_HOLDERS = 2
+
+#: The median is reported to the nearest 1/MEDIAN_STEPS (0.05).
+MEDIAN_STEPS = 20
 
 _SUPPRESSION_NOTE = (
     "There aren't enough shortlisted applicants who shared their profile "
@@ -31,9 +39,20 @@ class CohortRates(BaseModel):
 
 
 def _score(value: object) -> float | None:
+    """A finite number in [0, 1]; anything else is treated as unscored."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) else None
+    try:
+        number = float(value)
+    except (OverflowError, ValueError, TypeError):
+        return None
+    return number if math.isfinite(number) and 0.0 <= number <= 1.0 else None
+
+
+def _coarse(x: float) -> float:
+    """Round to the nearest 0.05, half-up, without float drift."""
+    steps = (Decimal(repr(x)) * MEDIAN_STEPS).to_integral_value(ROUND_HALF_UP)
+    return float(steps / MEDIAN_STEPS)
 
 
 def _labels(raw: object) -> set[str]:
@@ -64,8 +83,8 @@ def cohort_rates(applicants: list[dict]) -> CohortRates | None:
     # Integer half-up rounding of 100*count/n (avoids banker's rounding).
     rates = {label: (200 * c + n) // (2 * n) for label, c in counts.items()}
     return CohortRates(
-        rates={k: v for k, v in rates.items() if v > 0},
-        median_must_have=float(statistics.median(s for s, _ in scored)),
+        rates={k: v for k, v in rates.items() if counts[k] >= MIN_SKILL_HOLDERS and v > 0},
+        median_must_have=_coarse(statistics.median(s for s, _ in scored)),
     )
 
 

@@ -101,7 +101,7 @@ def _backfill_literal(column) -> str:
     field the model types as non-optional produces a `None` where the code
     expects a value, which surfaces later and further away than it should.
     """
-    type_ = column.type
+    type_ = getattr(column.type, "impl", column.type)  # unwrap TypeDecorator
     if isinstance(type_, DateTime):
         return "CURRENT_TIMESTAMP"
     if isinstance(type_, Boolean):

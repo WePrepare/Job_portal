@@ -16,6 +16,7 @@ from ai_core.db import create_all, engine
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import models  # noqa: F401  (registers tables on SQLModel.metadata)
 from .schema import ensure_schema
 
 log = logging.getLogger("uvicorn.error")

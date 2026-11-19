@@ -15,7 +15,7 @@ from sqlmodel import func, select
 
 from . import cohort_store, notify, upstream
 from .criteria import check_parse, criteria_to_text
-from .deps import STUDENT_QUERY, SessionDep, guard, job_or_404, placement_staff
+from .deps import STUDENT_QUERY, SessionDep, guard, job_or_404, officer_uuid, placement_staff
 from .models import (
     Application,
     ApplicationStatus,
@@ -148,13 +148,6 @@ def _identity(officer: Principal) -> dict[str, str]:
     return {"X-Role": str(officer.role.value), "X-Candidate-Id": officer.subject}
 
 
-def _officer_id(officer: Principal) -> uuid.UUID:
-    try:
-        return uuid.UUID(officer.subject)
-    except ValueError:
-        raise HTTPException(403, "Officer identity is not a valid id") from None
-
-
 def _parse(
     description: str,
     title: str,
@@ -244,7 +237,7 @@ def officer_job(job_id: uuid.UUID, officer: Officer, session: SessionDep):
 
 @router.post("/jobs", status_code=201)
 def post_job(body: JobIn, officer: Officer, session: SessionDep):
-    posted_by = _officer_id(officer)
+    posted_by = officer_uuid(officer)
     criteria = body.criteria.model_dump(exclude_none=True)
     jd_id, failure = _parse(body.description, body.title, body.company_name, criteria, officer)
     if failure is not None:

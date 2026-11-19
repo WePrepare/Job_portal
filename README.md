@@ -53,7 +53,7 @@ Officer: `/jobs/manage`, `/jobs/post`, `/jobs/:jobId/applicants`.
 The shell mounts the module from `Frontend/frontend_M22_Jobs/src/index.ts` (`m22Routes`), and the
 module uses only the shell's design tokens. The edits the shell needs (port, alias, API nouns,
 theme source, module list, route mount) are recorded in `docs/shell-wiring.patch`; apply them in
-the platform repos, they are not part of this one.
+the platform repos, they are not part of this one. The patch is against Platform_Shell `origin/main` (2026-11-19, with the new logo and themes); from that repo's root run `git apply -p2 path/to/shell-wiring.patch`. M21 there is Rovix, which is why Jobs is M22.
 
 ## What an officer sees
 

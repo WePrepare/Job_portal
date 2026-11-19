@@ -3,23 +3,24 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from ai_core.guard import require_candidate
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, StrictBool
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
 
 from . import fit, upstream
-from .deps import STUDENT_QUERY, SessionDep, guard, job_or_404
+from .deps import SessionDep, guard, job_or_404
 from .models import (
     Application,
     ApplicationStatus,
     Job,
     JobStatus,
     JobType,
+    JobUpdate,
     SavedJob,
     WorkMode,
 )
@@ -87,21 +88,31 @@ def _card(job: Job, assessment: tuple, saved: bool, model: type[JobCard] = JobCa
     )
 
 
-def student_id(request: Request) -> uuid.UUID:
+def named_students(candidate_id: str | None = None, for_candidate: str | None = None) -> set[str]:
+    """The student ids the query names, one per STUDENT_QUERY name that is present.
+
+    Declared as real query parameters (not read off the Request) so that the OpenAPI
+    document shows which routes name a student, which the shared guard test relies on.
+    Keep these two parameter names equal to STUDENT_QUERY.
+    """
+    return {value for value in (candidate_id, for_candidate) if value}
+
+
+NamedStudents = Annotated[set[str], Depends(named_students)]
+
+
+def student_id(named: NamedStudents) -> uuid.UUID:
     """The one student a request is about, read the way `candidate_guard` reads it.
 
     The guard checks the first name present in STUDENT_QUERY, so a handler that read a
     different one could be pointed at someone else. Two names must agree.
     """
-    values = {
-        request.query_params[name] for name in STUDENT_QUERY if request.query_params.get(name)
-    }
-    if len(values) > 1:
+    if len(named) > 1:
         raise HTTPException(422, "Name one student, not two.")
-    if not values:
+    if not named:
         raise HTTPException(422, "Name the student with candidate_id or for_candidate.")
     try:
-        return uuid.UUID(values.pop())
+        return uuid.UUID(next(iter(named)))
     except ValueError:
         raise HTTPException(422, "The student id is not a valid id.") from None
 
@@ -289,12 +300,11 @@ def _evidence_snapshot(match: dict | None, now: datetime) -> dict | None:
 def apply(
     job_id: uuid.UUID,
     body: ApplyIn,
-    request: Request,
+    named: NamedStudents,
     session: SessionDep,
     principal=Depends(guard),
 ):
     require_candidate(principal, body.candidate_id)
-    named = {request.query_params[name] for name in STUDENT_QUERY if request.query_params.get(name)}
     if any(value != str(body.candidate_id) for value in named):
         raise HTTPException(422, "The student in the request body and in the URL must be the same.")
     job = job_or_404(session, job_id)
@@ -385,3 +395,93 @@ def withdraw(application_id: uuid.UUID, candidate_id: StudentId, session: Sessio
     session.add(application)
     session.commit()
     return ApplicationStatusOut(application_id=application.id, status=application.status)
+
+
+#: How far ahead a saved job's deadline raises a reminder, and how long the feed may be.
+REMINDER_WINDOW = timedelta(hours=72)
+FEED_LIMIT = 50
+
+
+class FeedItem(BaseModel):
+    kind: Literal["update", "reminder"]
+    job_id: uuid.UUID | None
+    job_title: str | None
+    text: str
+    created_at: datetime
+
+
+def clock() -> datetime:
+    """The current time; a dependency so tests can pin it."""
+    return datetime.now(UTC)
+
+
+def _closes_in(remaining: timedelta) -> str:
+    hours = int(remaining.total_seconds() // 3600)
+    if hours < 24:
+        hours = max(hours, 1)
+        return f"{hours} hour{'' if hours == 1 else 's'}"
+    days = hours // 24
+    return f"{days} day{'' if days == 1 else 's'}"
+
+
+def feed_items(session: Session, candidate_id: uuid.UUID, now: datetime) -> list[dict]:
+    """Deadline reminders (soonest first), then stored updates (newest first), capped.
+
+    Updates are job-level notices, so an item never carries anything about a student.
+    """
+    applied = set(
+        session.exec(select(Application.job_id).where(Application.candidate_id == candidate_id))
+    )
+    saved = _saved_ids(session, candidate_id)
+
+    reminders: list[tuple[datetime, dict]] = []
+    for job in session.exec(select(Job).where(col(Job.id).in_(saved - applied))):
+        remaining = job.deadline - now
+        if job.status != JobStatus.open or remaining <= timedelta(0) or remaining > REMINDER_WINDOW:
+            continue
+        reminders.append(
+            (
+                job.deadline,
+                {
+                    "kind": "reminder",
+                    "job_id": job.id,
+                    "job_title": job.title,
+                    "text": f"Applications for {job.title} close in {_closes_in(remaining)}.",
+                    "created_at": now,
+                },
+            )
+        )
+    reminders.sort(key=lambda pair: pair[0])
+
+    followed = applied | saved
+    rows = session.exec(
+        select(JobUpdate)
+        .where(col(JobUpdate.job_id).is_(None) | col(JobUpdate.job_id).in_(followed))
+        .order_by(col(JobUpdate.created_at).desc())
+        .limit(FEED_LIMIT)
+    ).all()
+    titles = dict(
+        session.exec(
+            select(Job.id, Job.title).where(col(Job.id).in_({r.job_id for r in rows if r.job_id}))
+        ).all()
+    )
+    updates = [
+        {
+            "kind": "update",
+            "job_id": row.job_id,
+            "job_title": titles.get(row.job_id) if row.job_id else None,
+            "text": row.text,
+            "created_at": row.created_at,
+        }
+        for row in rows
+    ]
+    return ([item for _, item in reminders] + updates)[:FEED_LIMIT]
+
+
+@router.get("/job-updates", response_model=list[FeedItem])
+def job_updates(
+    session: SessionDep,
+    candidate_id: StudentId,
+    now: Annotated[datetime, Depends(clock)],
+):
+    return feed_items(session, candidate_id, now)

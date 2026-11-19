@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
@@ -26,6 +27,8 @@ from .models import (
 )
 
 __all__ = ["STUDENT_QUERY", "router"]  # STUDENT_QUERY re-exported for the guard test
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1", tags=["M21 Jobs"], dependencies=[Depends(guard)])
 
@@ -228,11 +231,16 @@ def close_job(job_id: uuid.UUID, officer: Officer, session: SessionDep):
 @router.post("/jobs/{job_id}/close-round")
 def close_round(job_id: uuid.UUID, officer: Officer, session: SessionDep):
     job = job_or_404(session, job_id)
-    job.round_closed_at = datetime.now(UTC)
-    session.add(job)
-    session.commit()
+    if job.round_closed_at is None:  # a repeat call keeps the first closing time
+        job.round_closed_at = datetime.now(UTC)
+        session.add(job)
+        session.commit()
     # Freeze the anonymous cohort now, from the statuses as they stand (idempotent).
-    cohort_store.freeze_cohort(session, job)
+    try:
+        cohort_store.freeze_cohort(session, job)
+    except Exception as exc:  # the round is closed either way; analysis.py freezes lazily
+        session.rollback()
+        log.warning("cohort freeze failed at close-round: %s", type(exc).__name__)
     session.refresh(job)
     return _job_out(job)
 

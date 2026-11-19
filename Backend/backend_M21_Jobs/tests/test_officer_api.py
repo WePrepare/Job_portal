@@ -316,3 +316,28 @@ def test_min_ctc_above_max_is_422(bare, matching):
 def test_unknown_job_field_is_422(bare, matching):
     r = bare.post("/v1/jobs", json=_body(posted_by=str(uuid.uuid4())), headers=OFFICER)
     assert r.status_code == 422
+
+
+def test_close_round_twice_keeps_first_timestamp(bare, session):
+    job = _job(session)
+    assert bare.post(f"/v1/jobs/{job.id}/close-round", headers=OFFICER).status_code == 200
+    session.refresh(job)
+    first = job.round_closed_at
+    assert bare.post(f"/v1/jobs/{job.id}/close-round", headers=OFFICER).status_code == 200
+    session.refresh(job)
+    assert job.round_closed_at == first
+
+
+def test_close_round_survives_freeze_failure(bare, session, monkeypatch):
+    from backend_M21_Jobs import cohort_store
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("disk on fire")
+
+    monkeypatch.setattr(cohort_store, "freeze_cohort", boom)
+    job = _job(session)
+    response = bare.post(f"/v1/jobs/{job.id}/close-round", headers=OFFICER)
+    assert response.status_code == 200
+    assert response.json()["round_closed_at"] is not None
+    session.refresh(job)
+    assert job.round_closed_at is not None

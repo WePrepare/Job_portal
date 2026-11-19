@@ -154,3 +154,22 @@ def test_ensure_schema_adds_application_json_columns_to_an_old_db():
     cols = {c["name"] for c in inspect(engine).get_columns("m21_application")}
     assert {"verdicts", "evidence_snapshot"} <= cols
     assert "m21_application.verdicts" in changes
+
+
+def test_ensure_schema_adds_shortlisted_at_as_a_nullable_column():
+    from sqlalchemy import inspect, text
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import create_engine
+
+    from backend_M21_Jobs.schema import ensure_schema
+
+    engine = create_engine("sqlite://", poolclass=StaticPool)
+    with engine.begin() as c:
+        c.execute(text("CREATE TABLE m21_application (id CHAR(32) PRIMARY KEY)"))
+        c.execute(text("INSERT INTO m21_application (id) VALUES ('a')"))
+    changes = ensure_schema(engine)
+    cols = {c["name"]: c for c in inspect(engine).get_columns("m21_application")}
+    assert "m21_application.shortlisted_at" in changes
+    assert cols["shortlisted_at"]["nullable"]
+    with engine.connect() as c:
+        assert c.execute(text("SELECT shortlisted_at FROM m21_application")).scalar() is None

@@ -510,7 +510,8 @@ def test_consent_true_stores_evidence_snapshot_only_evidence_fields(bare, sessio
     }
     assert _apply(bare, job, cohort_consent=True).status_code == 201
     snap = _rows(session)[0].evidence_snapshot
-    assert set(snap) == {"evidenced", "unevidenced", "must_have_evidence", "snapshot_at"}
+    assert set(snap) == {"evidenced", "must_have_evidence", "snapshot_at"}
+    assert "unevidenced" not in snap and "go" not in str(snap)
     assert snap["evidenced"] == ["python"] and snap["must_have_evidence"] == 0.5
     assert datetime.fromisoformat(snap["snapshot_at"]).tzinfo is not None
     assert "SECRET" not in str(snap)
@@ -629,3 +630,35 @@ def test_no_resume_snapshot_has_no_score(bare, session, fake_upstream):
     fake_upstream.match = {**_verdicts("meets", status="no_resume"), "must_have_evidence": 0.0}
     assert _apply(bare, job, cohort_consent=True).status_code == 201
     assert _rows(session)[0].evidence_snapshot["must_have_evidence"] is None
+
+
+def test_apply_after_the_round_closed_409_before_any_upstream_call(bare, session, fake_upstream):
+    job = _job(session, round_closed_at=datetime.now(UTC) - timedelta(hours=1))
+    response = _apply(bare, job, cohort_consent=True)
+    assert response.status_code == 409
+    assert response.json()["detail"] == "The shortlist round for this job has closed."
+    assert fake_upstream.calls == [] and _rows(session) == []
+
+
+def test_apply_with_a_resume_that_is_not_the_active_one_409(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = {**_verdicts("meets"), "resume_id": str(uuid.uuid4())}
+    response = _apply(bare, job, cohort_consent=True)
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Applications use your active resume; make it active in Resume first."
+    )
+    assert _rows(session) == []
+
+
+def test_apply_with_the_active_resume_stores_it(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = {**_verdicts("meets"), "resume_id": str(RESUME)}
+    assert _apply(bare, job).status_code == 201
+    assert _rows(session)[0].resume_id == RESUME
+
+
+def test_apply_when_match_names_no_resume_still_works(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = {**_verdicts("meets", status="no_resume"), "resume_id": None}
+    assert _apply(bare, job).status_code == 201

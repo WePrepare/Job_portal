@@ -49,7 +49,7 @@ class AnthropicLLM:
             if self._client is None:
                 import anthropic  # lazy: a keyless checkout never needs it
 
-                self._client = anthropic.Anthropic(api_key=self.api_key)
+                self._client = anthropic.Anthropic(api_key=self.api_key, timeout=20, max_retries=1)
             response = self._client.messages.create(
                 model=model_for_summary(),
                 max_tokens=max_tokens,

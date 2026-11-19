@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from sqlmodel import select
+
 from backend_M21_Jobs import fit
 from backend_M21_Jobs.models import FitCache, Job
 
@@ -165,3 +167,39 @@ def test_inputs_clamped():
     assert fit.compute_fit({"must_have_evidence": 1.7}, {"coverage_score": -0.3}).score == 60
     assert fit.compute_fit({"must_have_evidence": 9}, None).score == 100
     assert fit.compute_fit({"must_have_evidence": "high"}, None).score is None
+
+
+def test_cold_cache_race_does_not_500_and_returns_the_match(session, fake_upstream, monkeypatch):
+    """Two requests both read an empty cache; the other one commits its row first."""
+    from sqlmodel import Session
+
+    from backend_M21_Jobs import upstream
+
+    job = _job(session)
+    winner = {"match": {**fake_upstream.match, "must_have_evidence": 0.1}}
+
+    def get_match_while_a_rival_commits(jd_id, candidate_id):
+        with Session(session.get_bind()) as other:
+            other.add(FitCache(job_id=job.id, candidate_id=candidate_id, payload=winner))
+            other.commit()
+        return fake_upstream.match
+
+    monkeypatch.setattr(upstream, "get_match", get_match_while_a_rival_commits)
+    match = fit.load_match(session, job, CAND)
+    assert match is not None and match["must_have_evidence"] == 1.0
+    session.expire_all()
+    assert len(session.exec(select(FitCache)).all()) == 1  # the winner's row stands
+    assert fit.load_match(session, job, CAND) is not None  # and the session is still usable
+
+
+def test_eligible_branches_label_is_not_a_fit_chip():
+    match = {
+        "resume_status": "ok",
+        "verdicts": [],
+        "evidenced": ["Python", " eligible branches: CSE, IT.", "SQL"],
+        "unevidenced": ["Eligible Branches: CSE, IT.", "Go", "Docker"],
+        "must_have_evidence": 0.5,
+    }
+    result = fit.compute_fit(match, None)
+    assert result.matched == ["Python", "SQL"]
+    assert result.missing == ["Go", "Docker"]

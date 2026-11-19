@@ -195,6 +195,27 @@ def test_not_available_to_shortlisted_student(bare, session, fake_upstream, stat
     assert session.exec(select(FitAnalysis)).all() == []
 
 
+def test_ever_shortlisted_then_rejected_is_refused(bare, session, fake_upstream):
+    job = _job(session)
+    _pool(session, job, 5)
+    me = _app(session, job, ApplicationStatus.rejected)
+    me.shortlisted_at = datetime.now(UTC)
+    session.add(me)
+    session.commit()
+    r = _get(bare, me)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "This comparison is for applications that weren't shortlisted."
+    assert fake_upstream.calls == []
+    assert session.exec(select(FitAnalysis)).all() == []
+
+
+def test_rejected_without_ever_being_shortlisted_still_works(bare, session, mine):
+    job, me = mine
+    _pool(session, job, 5)
+    assert me.shortlisted_at is None
+    assert _get(bare, me).status_code == 200
+
+
 def test_applied_status_is_allowed(bare, session, mine):
     job, _ = mine
     me = _app(session, job, ApplicationStatus.applied)
@@ -425,3 +446,28 @@ def test_no_resume_applicant_does_not_count_toward_pool(bare, session, mine):
         snapshot={"evidenced": [], "unevidenced": [], "must_have_evidence": None},
     )
     assert _get(bare, me).json()["cohort_used"] is False
+
+
+def test_close_round_nulls_snapshots_of_consenting_non_pool_applications(
+    bare, session, fake_upstream
+):
+    job = _job(session, closed=False)
+    pool = _pool(session, job, 5)
+    rejected = _app(session, job, ApplicationStatus.rejected)
+    applied = _app(session, job, ApplicationStatus.applied)
+    withdrawn = _app(session, job, ApplicationStatus.withdrawn)
+    assert _close(bare, job).status_code == 200
+    session.expire_all()
+    assert session.get(JobCohort, job.id).payload is not None  # computed before the nulling
+    for row in (rejected, applied, withdrawn):
+        assert session.get(Application, row.id).evidence_snapshot is None
+    for row in pool:  # the pool keeps its snapshots
+        assert session.get(Application, row.id).evidence_snapshot is not None
+
+
+def test_nulling_only_touches_this_jobs_applications(bare, session, fake_upstream):
+    job, other = _job(session, closed=False), _job(session, closed=False)
+    kept = _app(session, other, ApplicationStatus.rejected)
+    _close(bare, job)
+    session.expire_all()
+    assert session.get(Application, kept.id).evidence_snapshot is not None

@@ -7,7 +7,7 @@ analysis route. The row is written once and never recomputed or overwritten.
 from __future__ import annotations
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from .cohort import CohortRates, cohort_rates
 from .models import Application, ApplicationStatus, Job, JobCohort
@@ -37,6 +37,21 @@ def _compute(session: Session, job: Job) -> dict | None:
     return rates.model_dump() if rates is not None else None
 
 
+def _drop_snapshots_outside_pool(session: Session, job: Job) -> None:
+    """Data minimisation: the cohort is final, so evidence nobody will read is deleted."""
+    rows = session.exec(
+        select(Application).where(
+            Application.job_id == job.id,
+            col(Application.evidence_snapshot).is_not(None),
+            col(Application.status).not_in(POOL_STATUSES),
+        )
+    ).all()
+    for row in rows:
+        row.evidence_snapshot = None
+        session.add(row)
+    session.commit()
+
+
 def freeze_cohort(session: Session, job: Job) -> CohortRates | None:
     """Store the job's cohort if none is stored yet, then return the stored one.
 
@@ -50,6 +65,8 @@ def freeze_cohort(session: Session, job: Job) -> CohortRates | None:
             session.commit()
         except IntegrityError:
             session.rollback()
+        else:
+            _drop_snapshots_outside_pool(session, job)  # only after the payload is stored
         row = session.get(JobCohort, job.id)
     if row is None or row.payload is None:
         return None

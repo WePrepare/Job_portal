@@ -73,6 +73,18 @@ def _aware(value):
     return value
 
 
+def _future(value):
+    value = _aware(value)
+    if value is not None and value <= datetime.now(UTC):
+        raise ValueError("deadline must be in the future")
+    return value
+
+
+def _check_ctc(low: float | None, high: float | None) -> None:
+    if low is not None and high is not None and low > high:
+        raise ValueError("ctc_min_lpa cannot exceed ctc_max_lpa")
+
+
 class JobIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -90,18 +102,18 @@ class JobIn(BaseModel):
     criteria: Criteria = Field(default_factory=Criteria)
     deadline: datetime
 
-    _deadline_aware = field_validator("deadline")(_aware)
+    _deadline_future = field_validator("deadline")(_future)
 
     @model_validator(mode="after")
     def _ctc_range(self):
-        low, high = self.ctc_min_lpa, self.ctc_max_lpa
-        if low is not None and high is not None and low > high:
-            raise ValueError("ctc_min_lpa cannot exceed ctc_max_lpa")
+        _check_ctc(self.ctc_min_lpa, self.ctc_max_lpa)
         return self
 
 
 class JobPatch(BaseModel):
     """Editable fields; only those sent are changed."""
+
+    model_config = ConfigDict(extra="forbid")
 
     company_name: str | None = Field(default=None, min_length=1)
     title: str | None = Field(default=None, min_length=1)
@@ -117,6 +129,11 @@ class JobPatch(BaseModel):
     deadline: datetime | None = None
 
     _deadline_aware = field_validator("deadline")(_aware)
+
+    @model_validator(mode="after")
+    def _ctc_range(self):
+        _check_ctc(self.ctc_min_lpa, self.ctc_max_lpa)
+        return self
 
 
 class StatusIn(BaseModel):
@@ -334,13 +351,13 @@ def set_status(application_id: uuid.UUID, body: StatusIn, officer: Officer, sess
             f"An application that is {application.status.value} cannot become {body.status.value}.",
         )
     application.status = body.status
+    if body.status == ApplicationStatus.shortlisted and application.shortlisted_at is None:
+        application.shortlisted_at = datetime.now(UTC)  # first time only, never cleared
     session.add(application)
-    job = session.get(Job, application.job_id)
-    title = job.title if job else "a job"
-    # No student name: the feed is visible to everyone following the job.
-    notify.post_update(
-        session, application.job_id, f"An application for {title} is now {body.status.value}."
-    )
+    # Deliberately no job update here: the feed is shown to everyone following the job, so a
+    # status notice would leak the shortlist size and peers' outcomes. A student sees their
+    # own status on Applications; officers announce through POST /jobs/{id}/updates.
+    session.commit()
     return {"application_id": str(application.id), "status": application.status.value}
 
 

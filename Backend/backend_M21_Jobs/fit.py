@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from . import upstream
@@ -99,7 +100,12 @@ def load_match(
     row.resume_id = uuid.UUID(str(resume_id)) if resume_id else None
     row.computed_at = now
     session.add(row)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        # A concurrent request cached first (a cold deep link fires two reads at once).
+        # The cache is only a cache: drop our write and answer with what we fetched.
+        session.rollback()
     return match
 
 
@@ -119,11 +125,18 @@ def _unit(value: object) -> float | None:
     return min(1.0, max(0.0, float(value)))
 
 
+def is_branch_label(label: str) -> bool:
+    """criteria_to_text appends "Eligible branches: CSE, IT." and M02 reads it as a skill
+    requirement. It is eligibility, not a skill, so it never shows as matched/missing.
+    A heuristic on the label prefix."""
+    return label.strip().lower().startswith("eligible branches")
+
+
 def _first_two(match: dict | None, key: str) -> list[str]:
     items = (match or {}).get(key)
     if not isinstance(items, list):
         return []
-    return [item for item in items if isinstance(item, str)][:2]
+    return [i for i in items if isinstance(i, str) and not is_branch_label(i)][:2]
 
 
 def compute_fit(match: dict | None, coverage: dict | None) -> FitScore:

@@ -218,15 +218,59 @@ def test_status_transition_rules(bare, session):
     assert bare.patch(url, json={"status": "withdrawn"}, headers=OFFICER).status_code == 409
 
 
-def test_status_change_creates_update(bare, session):
+def test_status_change_adds_nothing_to_any_feed(bare, session):
     job = _job(session)
     row = _application(session, job)
     url = f"/v1/applications/{row.id}/status"
+    assert bare.patch(url, json={"status": "shortlisted"}, headers=OFFICER).status_code == 200
+    assert session.exec(select(JobUpdate)).all() == []
+    session.refresh(row)
+    assert row.status == ApplicationStatus.shortlisted  # and the change itself is committed
+
+
+def test_status_change_never_reaches_another_students_feed(bare, session):
+    from backend_M21_Jobs.models import SavedJob
+
+    job = _job(session)
+    rows = [_application(session, job) for _ in range(6)]
+    bystander = uuid.uuid4()
+    session.add(SavedJob(job_id=job.id, candidate_id=bystander))
+    session.commit()
+    for row in rows[:5]:
+        url = f"/v1/applications/{row.id}/status"
+        assert bare.patch(url, json={"status": "shortlisted"}, headers=OFFICER).status_code == 200
+    url = f"/v1/applications/{rows[5].id}/status"
+    assert bare.patch(url, json={"status": "rejected"}, headers=OFFICER).status_code == 200
+    feed = bare.get(
+        "/v1/job-updates",
+        params={"candidate_id": str(bystander)},
+        headers=identity_headers(bystander),
+    )
+    assert feed.status_code == 200
+    assert [i for i in feed.json() if i["kind"] == "update"] == []
+    assert "shortlisted" not in feed.text and "rejected" not in feed.text
+
+
+def test_first_shortlisting_stamps_shortlisted_at_and_it_is_never_cleared(bare, session):
+    job = _job(session)
+    row = _application(session, job)
+    assert row.shortlisted_at is None
+    url = f"/v1/applications/{row.id}/status"
     bare.patch(url, json={"status": "shortlisted"}, headers=OFFICER)
-    (update,) = session.exec(select(JobUpdate)).all()
-    assert update.job_id == job.id
-    assert "SDE" in update.text and "shortlisted" in update.text
-    assert str(row.candidate_id) not in update.text
+    session.refresh(row)
+    stamped = row.shortlisted_at
+    assert stamped is not None and stamped.tzinfo is not None
+    bare.patch(url, json={"status": "rejected"}, headers=OFFICER)
+    session.refresh(row)
+    assert row.status == ApplicationStatus.rejected and row.shortlisted_at == stamped
+
+
+def test_rejecting_straight_from_applied_leaves_shortlisted_at_empty(bare, session):
+    job = _job(session)
+    row = _application(session, job)
+    bare.patch(f"/v1/applications/{row.id}/status", json={"status": "rejected"}, headers=OFFICER)
+    session.refresh(row)
+    assert row.shortlisted_at is None
 
 
 def test_post_job_update(bare, session):
@@ -421,3 +465,20 @@ def test_student_is_refused_on_officer_jobs(bare, session):
     headers = identity_headers(STUDENT)
     assert bare.get("/v1/officer/jobs", headers=headers).status_code == 403
     assert bare.get(f"/v1/officer/jobs/{job.id}", headers=headers).status_code == 403
+
+
+def test_past_deadline_is_422_on_post(bare, matching):
+    past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    r = bare.post("/v1/jobs", json=_body(deadline=past), headers=OFFICER)
+    assert r.status_code == 422
+
+
+def test_patch_rejects_unknown_fields_and_inverted_ctc(bare, session, fake_upstream):
+    job = _job(session)
+    url = f"/v1/jobs/{job.id}"
+    assert bare.patch(url, json={"jd_id": str(uuid.uuid4())}, headers=OFFICER).status_code == 422
+    assert bare.patch(url, json={"status": "closed"}, headers=OFFICER).status_code == 422
+    bad = {"ctc_min_lpa": 20.0, "ctc_max_lpa": 10.0}
+    assert bare.patch(url, json=bad, headers=OFFICER).status_code == 422
+    ok = {"ctc_min_lpa": 5.0, "ctc_max_lpa": 10.0}
+    assert bare.patch(url, json=ok, headers=OFFICER).status_code == 200

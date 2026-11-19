@@ -200,3 +200,28 @@ def test_summary_call_allows_1000_tokens():
     llm.set_llm(Spy())
     explain.write_summary(explain.build_analysis(_match(), None, None))
     assert seen["n"] == 1000
+
+
+def test_eligible_branches_label_is_not_a_gap_and_does_not_take_a_slot():
+    match = _match(unevidenced=["Eligible branches: CSE, IT.", " eligible branches: ECE.", "K8s"])
+    analysis = explain.build_analysis(match, None, _cohort(rates={"K8s": 50}))
+    assert [g["label"] for g in analysis["gaps"]] == ["K8s"]
+    assert "Eligible branches" not in str(analysis)
+
+
+def test_anthropic_client_has_a_short_timeout_and_one_retry(monkeypatch):
+    import sys
+    import types
+
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+            self.messages = types.SimpleNamespace(
+                create=lambda **kw: types.SimpleNamespace(stop_reason="end_turn", content=[])
+            )
+
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=FakeClient))
+    llm.AnthropicLLM(api_key="k").complete(system="s", user="u")
+    assert seen["timeout"] == 20 and seen["max_retries"] == 1

@@ -110,6 +110,8 @@ class Application(SQLModel, table=True):
     consent_text_version: str
     consent_at: datetime = _dt()
     applied_at: datetime = _dt(default_factory=_utcnow)
+    #: Set the first time an officer shortlists this application; never cleared.
+    shortlisted_at: datetime | None = _dt(default=None)
     #: M02 verdicts at Apply time (list of dicts). What an officer sees.
     verdicts: list | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     #: Consent-only evidence snapshot, written at Apply time. Never shown to officers.

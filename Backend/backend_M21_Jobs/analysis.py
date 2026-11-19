@@ -45,6 +45,8 @@ def fit_analysis(application_id: uuid.UUID, candidate_id: StudentId, session: Se
         raise HTTPException(409, "The shortlist round for this job hasn't closed yet.")
     if application.status not in _ELIGIBLE_STATUSES:
         raise HTTPException(409, "A fit analysis isn't available for an application in this state.")
+    if application.shortlisted_at is not None:  # shortlisted -> ... -> rejected is a normal path
+        raise HTTPException(409, "This comparison is for applications that weren't shortlisted.")
 
     stored = session.get(FitAnalysis, application.id)
     if stored is not None:

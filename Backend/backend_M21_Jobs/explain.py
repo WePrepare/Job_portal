@@ -12,7 +12,7 @@ import logging
 import re
 
 from . import cohort as cohort_mod
-from . import llm
+from . import fit, llm
 from .cohort import CohortRates
 
 log = logging.getLogger(__name__)
@@ -91,7 +91,12 @@ def build_analysis(
 ) -> dict:
     """`consented` only picks which sentence explains a missing comparison."""
     match = student_match if isinstance(student_match, dict) else {}
-    labels = list(dict.fromkeys(_names(match.get("unevidenced"))))
+    # Not a skill: criteria_to_text's "Eligible branches: ..." line, which M02 reads as one.
+    labels = [
+        label
+        for label in dict.fromkeys(_names(match.get("unevidenced")))
+        if not fit.is_branch_label(label)
+    ]
     if cohort is not None:
         # sorted() is stable: labels without a rate keep their original order, after the rest.
         labels.sort(key=lambda label: -cohort.rates.get(label, -1))

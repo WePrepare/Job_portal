@@ -290,7 +290,6 @@ def _evidence_snapshot(match: dict | None, now: datetime) -> dict | None:
         score = None
     return {
         "evidenced": names("evidenced"),
-        "unevidenced": names("unevidenced"),
         "must_have_evidence": score,
         "snapshot_at": now.isoformat(),
     }
@@ -302,7 +301,7 @@ def apply(
     body: ApplyIn,
     named: NamedStudents,
     session: SessionDep,
-    principal=Depends(guard),
+    principal=Depends(guard),  # noqa: B008 - FastAPI dependency
 ):
     require_candidate(principal, body.candidate_id)
     if any(value != str(body.candidate_id) for value in named):
@@ -313,6 +312,8 @@ def apply(
         raise HTTPException(409, "This job is closed to applications.")
     if now >= job.deadline:
         raise HTTPException(409, "The deadline for this job has passed.")
+    if job.round_closed_at is not None:
+        raise HTTPException(409, "The shortlist round for this job has closed.")
     taken = session.exec(
         select(Application.id).where(
             Application.job_id == job.id, Application.candidate_id == body.candidate_id
@@ -334,6 +335,12 @@ def apply(
     state, verdicts = fit.eligibility_of(match)
     if state == fit.NOT_ELIGIBLE:
         raise HTTPException(409, _unmet(verdicts))
+    # Verdicts and the cohort snapshot are M02's, computed on the ACTIVE resume.
+    active = match.get("resume_id") if match is not None else None
+    if active is not None and str(active) != str(body.resume_id):
+        raise HTTPException(
+            409, "Applications use your active resume; make it active in Resume first."
+        )
 
     application = Application(
         job_id=job.id,

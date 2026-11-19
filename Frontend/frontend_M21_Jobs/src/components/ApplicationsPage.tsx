@@ -43,12 +43,15 @@ function WithdrawDialog({
   onClose,
 }: {
   application: ApplicationCard;
-  onClose: () => void;
+  /** `refocusList` is true when the row's Withdraw button is (about to be) gone. */
+  onClose: (refocusList: boolean) => void;
 }) {
   const headingId = useId();
   const withdraw = useWithdraw();
+  // A refused withdraw (409) means the row is being refreshed under us.
+  const close = () => onClose(withdraw.isError);
   return (
-    <Modal open onClose={onClose} labelledBy={headingId} dismissable={!withdraw.isPending}>
+    <Modal open onClose={close} labelledBy={headingId} dismissable={!withdraw.isPending}>
       <div className="p-6">
         <h2 id={headingId} className="text-section font-semibold tracking-tight text-ink">
           Withdraw your application?
@@ -67,7 +70,7 @@ function WithdrawDialog({
         <div className="mt-2 flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             disabled={withdraw.isPending}
             className="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-sunken disabled:opacity-50"
           >
@@ -76,7 +79,7 @@ function WithdrawDialog({
           <button
             type="button"
             disabled={withdraw.isPending}
-            onClick={() => withdraw.mutate(application.application_id, { onSuccess: onClose })}
+            onClick={() => withdraw.mutate(application.application_id, { onSuccess: () => onClose(true) })}
             className="rounded-lg bg-brand px-5 py-2 text-sm font-medium text-on-brand hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {withdraw.isPending ? "Withdrawing…" : "Withdraw"}
@@ -145,22 +148,22 @@ export function ApplicationsPage() {
   const items = applications.data ?? [];
 
   /*
-    Closing the dialog hands focus back to the row's Withdraw button, which is
-    gone once the application is withdrawn (or its status changed under us).
-    When that happens focus would fall to <body>, so park it on the list.
+    Closing the dialog hands focus back to the row's Withdraw button, but that
+    button disappears once the refreshed data says the application is no longer
+    "applied", and focus would then drop to <body>. So, when the dialog closes
+    after a withdraw (or a refused one), remember which application it was and,
+    once the data shows it is no longer pending, park focus on the list. Effects
+    only: nothing here depends on timing or on document.activeElement.
   */
   const listRef = useRef<HTMLElement>(null);
-  const wasOpen = useRef(false);
+  const [refocusFor, setRefocusFor] = useState<string | null>(null);
   useEffect(() => {
-    if (withdrawing) {
-      wasOpen.current = true;
-    } else if (wasOpen.current) {
-      wasOpen.current = false;
-      if (!document.activeElement || document.activeElement === document.body) {
-        listRef.current?.focus();
-      }
-    }
-  }, [withdrawing]);
+    if (refocusFor === null || withdrawing !== null || !applications.data) return;
+    const row = applications.data.find((a) => a.application_id === refocusFor);
+    if (row && row.status === "applied") return; // refresh not landed yet; run again when it does
+    listRef.current?.focus();
+    setRefocusFor(null);
+  }, [refocusFor, withdrawing, applications.data]);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -177,7 +180,7 @@ export function ApplicationsPage() {
         ref={listRef}
         tabIndex={-1}
         aria-label="Applications"
-        className="mt-6 outline-none"
+        className="mt-6"
       >
         {candidate === null ? (
           <SignInNeeded />
@@ -209,7 +212,13 @@ export function ApplicationsPage() {
         )}
       </section>
       {withdrawing && (
-        <WithdrawDialog application={withdrawing} onClose={() => setWithdrawing(null)} />
+        <WithdrawDialog
+          application={withdrawing}
+          onClose={(refocusList) => {
+            if (refocusList) setRefocusFor(withdrawing.application_id);
+            setWithdrawing(null);
+          }}
+        />
       )}
     </div>
   );

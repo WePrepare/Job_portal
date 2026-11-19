@@ -1,0 +1,55 @@
+{
+  "module": "M21",
+  "name": "Jobs",
+  "repo": "https://github.com/MNEMOS-PREP/Job_portal",
+  "ports": {
+    "backend": 8121,
+    "frontend": 5221
+  },
+  "core": {
+    "repo": "https://github.com/MNEMOS-PREP/Platform_Core",
+    "version": "v0.12.0"
+  },
+  "depends_on": [
+    {
+      "module": "M02",
+      "name": "JD Parser & Coverage Planner",
+      "repo": "https://github.com/MNEMOS-PREP/jd-parser-coverage",
+      "reason": "parses posted criteria and decides eligibility; M21 never reimplements the matcher",
+      "on_missing": "Eligibility - needs M02 JD Parser. Jobs can be browsed, but eligibility shows as not assessed.",
+      "base_url": "http://127.0.0.1:8102",
+      "health_path": "/health",
+      "required": true
+    },
+    {
+      "module": "M01",
+      "name": "Resume Ingestion",
+      "repo": "https://github.com/MNEMOS-PREP/resume-ingestion",
+      "reason": "the student's parsed resume, which applications and fit analysis read",
+      "on_missing": "Resume - needs M01 Resume Ingestion. Applying and fit analysis are unavailable until it is running.",
+      "base_url": "http://127.0.0.1:8101",
+      "health_path": "/health",
+      "required": true
+    },
+    {
+      "module": "M04",
+      "name": "Skill Graph & MNEMOS Memory",
+      "repo": "https://github.com/MNEMOS-PREP/Memory",
+      "reason": "candidate theta per topic, used in the fit analysis",
+      "on_missing": "Skill match - needs M04 Skill Graph. The rest of the analysis is shown without it.",
+      "base_url": "http://127.0.0.1:8104",
+      "health_path": "/health",
+      "required": false
+    },
+    {
+      "module": "M15",
+      "name": "Company Guider",
+      "repo": "https://github.com/MNEMOS-PREP/Company_Guider",
+      "reason": "what the company actually asks, linked from a posting",
+      "on_missing": "Company page - needs M15 Company Guider. Everything else on the posting is unaffected.",
+      "base_url": "http://127.0.0.1:8115",
+      "health_path": "/health",
+      "required": false
+    }
+  ]
+}

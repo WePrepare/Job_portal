@@ -1,0 +1,53 @@
+"""M21 - Jobs · standalone application.
+
+Runs this module ALONE on its reserved port:
+
+    uvicorn backend_M21_Jobs.app:app --reload --port 8121
+
+Ports: Company_Guider/PORTS.txt.
+"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from ai_core.db import create_all, engine
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from .schema import ensure_schema
+
+log = logging.getLogger("uvicorn.error")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # create_all() creates missing TABLES only; ensure_schema() adds columns a
+    # model gained since an older dev.db was made. Additive only - see schema.py.
+    create_all()
+    for change in ensure_schema(engine):
+        log.info("schema: added missing column %s", change)
+    yield
+
+
+app = FastAPI(title="M21 - Jobs", version="0.1.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health", tags=["meta"])
+def health() -> dict[str, str]:
+    return {"status": "ok", "module": "M21"}
+
+
+@app.get("/status", tags=["meta"])
+def status() -> dict[str, str]:
+    # Static on purpose: Platform_Core's module_status table has no M21 row.
+    return {"module": "M21", "name": "Jobs"}

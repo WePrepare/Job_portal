@@ -44,25 +44,69 @@ def test_sends_service_headers_and_parses(monkeypatch):
 
     _mock(monkeypatch, handler)
     assert upstream.get_match(JD, CAND) == {"resume_status": "ok"}
-    assert seen[0].headers["x-service-secret"] == "m21-test-secret"
+    assert seen[0].headers["x-role"] == "student"
+    assert seen[0].headers["x-candidate-id"] == str(CAND)
+    assert "x-service-secret" not in seen[0].headers
     assert seen[0].url.path == f"/v1/jds/{JD}/match/{CAND}"
 
 
-def test_create_jd_posts_m02_body(monkeypatch):
+def test_coverage_sends_student_identity(monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"coverage_score": None})
+
+    _mock(monkeypatch, handler)
+    assert upstream.get_coverage(JD, CAND) == {"coverage_score": None}
+    assert seen[0].headers["x-role"] == "student"
+    assert seen[0].headers["x-candidate-id"] == str(CAND)
+
+
+def test_resume_belongs_to_sends_student_identity(monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"candidate_id": str(CAND)})
+
+    _mock(monkeypatch, handler)
+    assert upstream.resume_belongs_to(RESUME, CAND) is True
+    assert seen[0].headers["x-role"] == "student"
+    assert seen[0].headers["x-candidate-id"] == str(CAND)
+
+
+def test_create_jd_posts_m02_body_with_forwarded_headers(monkeypatch):
+    import json
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, json.loads(request.content), request.headers))
+        return httpx.Response(201, json={"id": "x"})
+
+    _mock(monkeypatch, handler)
+    officer = {"X-Role": "officer", "X-Candidate-Id": "off-1"}
+    assert upstream.create_jd("the text", "Engineer", "Acme", headers=officer) == {"id": "x"}
+    path, body, sent = seen[0]
+    assert path == "/v1/jds/parse"
+    assert body == {"company_name": "Acme", "role_title": "Engineer", "raw_text": "the text"}
+    assert sent["x-role"] == "officer" and sent["x-candidate-id"] == "off-1"
+    assert "x-service-secret" not in sent
+
+
+def test_create_jd_company_fallback(monkeypatch):
     import json
 
     bodies = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        bodies.append((request.url.path, json.loads(request.content)))
-        return httpx.Response(201, json={"id": "x"})
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(201, json={})
 
     _mock(monkeypatch, handler)
-    assert upstream.create_jd("the text", "Engineer", "Acme") == {"id": "x"}
-    assert bodies[0] == (
-        "/v1/jds/parse",
-        {"company_name": "Acme", "role_title": "Engineer", "raw_text": "the text"},
-    )
+    upstream.create_jd("t", "R", None)
+    assert bodies[0]["company_name"] == "Unspecified"
 
 
 @pytest.mark.parametrize("status", [404, 422, 500, 503])

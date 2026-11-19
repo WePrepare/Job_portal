@@ -71,8 +71,8 @@ def fake_upstream(monkeypatch):
         calls=[],
     )
 
-    def create_jd(description, title, company=None):
-        state.calls.append(("create_jd", title, company))
+    def create_jd(description, title, company=None, headers=None):
+        state.calls.append(("create_jd", title, company, headers))
         return state.jd
 
     def get_match(jd_id, candidate_id):

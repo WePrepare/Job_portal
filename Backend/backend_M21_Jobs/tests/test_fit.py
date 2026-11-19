@@ -84,3 +84,84 @@ def test_job_without_jd_skips_upstream(session, fake_upstream):
     job = _job(session, jd_id=None)
     assert fit.load_match(session, job, CAND) is None
     assert fake_upstream.calls == []
+
+
+def _coverage_calls(fake_upstream) -> int:
+    return len([c for c in fake_upstream.calls if c[0] == "get_coverage"])
+
+
+def test_fit_cache_reuses_coverage_within_ttl_and_refreshes_after(session, fake_upstream):
+    job = _job(session)
+    t0 = datetime.now(UTC)
+    first = fit.load_fit(session, job, CAND, now=t0)
+    fit.load_fit(session, job, CAND, now=t0 + timedelta(minutes=14))
+    assert _coverage_calls(fake_upstream) == 1 and _match_calls(fake_upstream) == 1
+    assert session.get(FitCache, (job.id, CAND)).payload["coverage"] == fake_upstream.coverage
+    fake_upstream.coverage = {"coverage_score": 0.0}
+    later = fit.load_fit(session, job, CAND, now=t0 + timedelta(minutes=16))
+    assert _coverage_calls(fake_upstream) == 2 and later.score < first.score
+
+
+def test_old_cache_entry_without_coverage_is_refetched(session, fake_upstream):
+    job = _job(session)
+    now = datetime.now(UTC)
+    session.add(
+        FitCache(
+            job_id=job.id,
+            candidate_id=CAND,
+            payload={"match": fake_upstream.match},
+            computed_at=now,
+        )
+    )
+    session.commit()
+    result = fit.load_fit(session, job, CAND, now=now)
+    assert _match_calls(fake_upstream) == 0 and _coverage_calls(fake_upstream) == 1
+    assert result.basis == "resume+skills"
+    assert session.get(FitCache, (job.id, CAND)).payload["coverage"] == fake_upstream.coverage
+
+
+def test_coverage_failure_is_not_cached_and_renormalises(session, fake_upstream):
+    job = _job(session)
+    fake_upstream.coverage = None
+    result = fit.load_fit(session, job, CAND)
+    assert result.score == 100 and result.basis == "resume only"
+    assert "coverage" not in session.get(FitCache, (job.id, CAND)).payload
+
+
+def test_no_coverage_call_without_jd(session, fake_upstream):
+    job = _job(session, jd_id=None)
+    assert fit.load_fit(session, job, CAND).score is None
+    assert fake_upstream.calls == []
+
+
+def test_score_blends_60_40():
+    result = fit.compute_fit({"must_have_evidence": 0.8}, {"coverage_score": 0.5})
+    assert result.score == 68 and result.basis == "resume+skills"
+
+
+def test_score_renormalises_when_coverage_missing():
+    for coverage in (None, {"coverage_score": None}, {}):
+        result = fit.compute_fit({"must_have_evidence": 0.8}, coverage)
+        assert result.score == 80 and result.basis == "resume only"
+    assert fit.compute_fit(None, {"coverage_score": 0.5}).score == 50
+    assert fit.compute_fit(None, {"coverage_score": 0.5}).basis == "skills only"
+
+
+def test_score_none_when_both_missing():
+    result = fit.compute_fit(None, None)
+    assert result == fit.FitScore(score=None, matched=[], missing=[], basis="none")
+    assert fit.compute_fit({"evidenced": ["x"]}, {"coverage_score": None}).score is None
+
+
+def test_same_inputs_same_score():
+    match = {"must_have_evidence": 0.37, "evidenced": ["a", "b", "c"], "unevidenced": ["d"]}
+    coverage = {"coverage_score": 0.61}
+    assert fit.compute_fit(match, coverage) == fit.compute_fit(match, coverage)
+    assert fit.compute_fit(match, coverage).matched == ["a", "b"]
+    assert fit.compute_fit(match, coverage).missing == ["d"]
+
+
+def test_inputs_clamped():
+    assert fit.compute_fit({"must_have_evidence": 1.7}, {"coverage_score": -0.3}).score == 60
+    assert fit.compute_fit({"must_have_evidence": 9}, None).score == 100
+    assert fit.compute_fit({"must_have_evidence": "high"}, None).score is None

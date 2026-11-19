@@ -43,7 +43,7 @@ class JobCard(BaseModel):
     eligibility_note: str | None = None
     verdicts: list[Verdict]
     saved: bool
-    #: {score, matched, missing}; filled by the recommended tab (Task 7).
+    #: {score, matched, missing, basis}; None only for a job M02 has not parsed.
     fit: dict | None = None
 
 
@@ -58,14 +58,19 @@ class JobPage(BaseModel):
 
 
 def _card(job: Job, assessment: tuple, saved: bool, model: type[JobCard] = JobCard):
-    eligibility, verdicts, note = assessment
+    eligibility, verdicts, note, fit_card = assessment
     fields = {
         name: getattr(job, name)
         for name in model.model_fields
         if name not in ("eligibility", "eligibility_note", "verdicts", "saved", "fit")
     }
     return model(
-        **fields, eligibility=eligibility, eligibility_note=note, verdicts=verdicts, saved=saved
+        **fields,
+        eligibility=eligibility,
+        eligibility_note=note,
+        verdicts=verdicts,
+        saved=saved,
+        fit=fit_card,
     )
 
 
@@ -92,19 +97,36 @@ StudentId = Annotated[uuid.UUID, Depends(student_id)]
 
 
 def _assess_with(session: Session, candidate_id: uuid.UUID):
-    """An assessor that stops calling M02 for the rest of the request once it fails."""
-    down = False
+    """An assessor that stops calling M02 for the rest of the request once it fails.
 
-    def assess(job: Job) -> tuple[str, list[dict], str | None]:
-        nonlocal down
-        match = None
-        if job.jd_id is not None and not down:
-            match = fit.load_match(session, job, candidate_id)
-            down = match is None
+    The match and the coverage have a breaker each: a coverage outage costs only the
+    skills half of the fit score, never the eligibility check.
+    """
+    match_down = coverage_down = False
+
+    def assess(job: Job) -> tuple[str, list[dict], str | None, dict | None]:
+        nonlocal match_down, coverage_down
+        match = coverage = None
+        if job.jd_id is not None:
+            if not match_down:
+                match = fit.load_match(session, job, candidate_id)
+                match_down = match is None
+            if not coverage_down:
+                coverage = fit.load_coverage(session, job, candidate_id)
+                coverage_down = coverage is None
         state, verdicts = fit.eligibility_of(match)
-        return state, verdicts, fit.eligibility_note(match)
+        fit_card = None
+        if job.jd_id is not None:
+            fit_card = fit.compute_fit(match, coverage).model_dump()
+        return state, verdicts, fit.eligibility_note(match), fit_card
 
     return assess
+
+
+def _rank(fit_card: dict | None) -> tuple[bool, int]:
+    """Sort key: best score first, jobs with no score last."""
+    score = (fit_card or {}).get("score")
+    return score is None, -(score or 0)
 
 
 def _saved_ids(session: Session, candidate_id: uuid.UUID) -> set[uuid.UUID]:
@@ -116,7 +138,7 @@ def _saved_ids(session: Session, candidate_id: uuid.UUID) -> set[uuid.UUID]:
 def list_jobs(
     session: SessionDep,
     candidate_id: StudentId,
-    tab: Literal["all", "saved"] = "all",
+    tab: Literal["all", "saved", "recommended"] = "all",
     q: str | None = None,
     location: str | None = None,
     job_type: JobType | None = None,
@@ -148,10 +170,13 @@ def list_jobs(
 
     assess = _assess_with(session, candidate_id)
     start = (page - 1) * page_size
-    if eligible_only:
-        # The filter has to run before paging, so every matching job is assessed.
+    if eligible_only or tab == "recommended":
+        # Filtering and ranking have to run before paging, so every matching job is assessed.
         assessed = [(job, assess(job)) for job in jobs]
         assessed = [row for row in assessed if row[1][0] != fit.NOT_ELIGIBLE]
+        if tab == "recommended":
+            # Stable sort: ties keep the newest-first order of the query.
+            assessed.sort(key=lambda row: _rank(row[1][3]))
         total, window = len(assessed), assessed[start : start + page_size]
     else:
         total = len(jobs)

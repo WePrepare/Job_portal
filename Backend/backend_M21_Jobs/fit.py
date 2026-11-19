@@ -6,12 +6,17 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from pydantic import BaseModel
 from sqlmodel import Session
 
 from . import upstream
 from .models import FitCache, Job
 
 FIT_CACHE_TTL = timedelta(minutes=15)
+
+#: Weights of the two M02 inputs to the best-fit score.
+RESUME_WEIGHT = 0.6
+SKILLS_WEIGHT = 0.4
 
 ELIGIBLE = "eligible"
 NOT_ELIGIBLE = "not_eligible"
@@ -88,9 +93,106 @@ def load_match(
     resume_id = match.get("resume_id")
     if row is None:
         row = FitCache(job_id=job.id, candidate_id=candidate_id)
-    row.payload = {"match": match}  # reassigned whole so the JSON column registers it
+    row.payload = {
+        "match": match
+    }  # reassigned whole so the JSON column registers it; coverage is refetched
     row.resume_id = uuid.UUID(str(resume_id)) if resume_id else None
     row.computed_at = now
     session.add(row)
     session.commit()
     return match
+
+
+class FitScore(BaseModel):
+    score: int | None
+    matched: list[str]
+    missing: list[str]
+    basis: str
+
+
+def _unit(value: object) -> float | None:
+    """A number clamped to [0, 1]; None for anything that is not one."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if value != value:  # NaN
+        return None
+    return min(1.0, max(0.0, float(value)))
+
+
+def _first_two(match: dict | None, key: str) -> list[str]:
+    items = (match or {}).get(key)
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, str)][:2]
+
+
+def compute_fit(match: dict | None, coverage: dict | None) -> FitScore:
+    """Blend M02's must-have evidence (60%) with its skill coverage (40%).
+
+    A missing input hands its weight to the other; with neither the score is None, never 0.
+    A student with no resume has no real evidence figure, so that input counts as missing.
+    """
+    match = match if isinstance(match, dict) else None
+    coverage = coverage if isinstance(coverage, dict) else None
+    resume = None
+    if match is not None and match.get("resume_status") != "no_resume":
+        resume = _unit(match.get("must_have_evidence"))
+    skills = _unit(coverage.get("coverage_score")) if coverage is not None else None
+
+    parts = [
+        (weight, value)
+        for weight, value in ((RESUME_WEIGHT, resume), (SKILLS_WEIGHT, skills))
+        if value is not None
+    ]
+    basis = {
+        (True, True): "resume+skills",
+        (True, False): "resume only",
+        (False, True): "skills only",
+        (False, False): "none",
+    }[(resume is not None, skills is not None)]
+    score = None
+    if parts:
+        score = round(100 * sum(w * v for w, v in parts) / sum(w for w, _ in parts))
+    return FitScore(
+        score=score,
+        matched=_first_two(match, "evidenced"),
+        missing=_first_two(match, "unevidenced"),
+        basis=basis,
+    )
+
+
+def load_coverage(
+    session: Session, job: Job, candidate_id: uuid.UUID, now: datetime | None = None
+) -> dict | None:
+    """M02's skill coverage, cached beside the match for the same 15 minutes.
+
+    A failed lookup returns None and is never cached. Coverage is only stored on a fresh
+    entry, so it never makes a stale match look new; an entry without it is refetched.
+    """
+    if job.jd_id is None:
+        return None
+    now = now or datetime.now(UTC)
+    row = session.get(FitCache, (job.id, candidate_id))
+    fresh = row is not None and now - row.computed_at < FIT_CACHE_TTL
+    if fresh:
+        cached = (row.payload or {}).get("coverage")
+        if isinstance(cached, dict):
+            return cached
+    coverage = upstream.get_coverage(job.jd_id, candidate_id)
+    if not isinstance(coverage, dict):
+        return None
+    if fresh:
+        row.payload = {**(row.payload or {}), "coverage": coverage}
+        session.add(row)
+        session.commit()
+    return coverage
+
+
+def load_fit(
+    session: Session, job: Job, candidate_id: uuid.UUID, now: datetime | None = None
+) -> FitScore:
+    """The best-fit score for this student and job, from the cached M02 inputs."""
+    now = now or datetime.now(UTC)
+    match = load_match(session, job, candidate_id, now=now)
+    coverage = load_coverage(session, job, candidate_id, now=now)
+    return compute_fit(match, coverage)

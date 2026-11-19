@@ -62,7 +62,7 @@ def test_unknown_grade_is_unassessed_not_ineligible(bare, session, fake_upstream
     card = _list(bare).json()["items"][0]
     assert card["eligibility"] == "unassessed"
     assert [v["state"] for v in card["verdicts"]] == ["meets", "unknown"]
-    assert card["fit"] is None and card["saved"] is False
+    assert card["fit"]["score"] == 92 and card["saved"] is False
     for hidden in ("posted_by", "jd_id", "criteria", "description"):
         assert hidden not in card
 
@@ -275,3 +275,110 @@ def test_eligibility_note_by_cause(bare, session, fake_upstream):
     assert note() is None
     fake_upstream.match = _verdicts("fails")
     assert note() is None
+
+
+# --- Best-fit score and the recommended tab -------------------------------------------------
+
+
+def _by_jd(monkeypatch, table):
+    """Make the M02 match depend on the job: {jd_id: match}."""
+    from backend_M21_Jobs import upstream
+
+    monkeypatch.setattr(upstream, "get_match", lambda jd_id, cand: table[jd_id])
+
+
+def _m(evidence, *states):
+    return {**_verdicts(*states), "must_have_evidence": evidence}
+
+
+def test_recommended_orders_by_score(bare, session, fake_upstream, monkeypatch):
+    fake_upstream.coverage = {"coverage_score": 0.5}
+    high, tie, mid, low = (_job(session, n) for n in range(4))
+    _by_jd(
+        monkeypatch,
+        {
+            low.jd_id: _m(0.2, "meets"),  # 32
+            high.jd_id: _m(0.9, "meets"),  # 74
+            mid.jd_id: _m(0.5, "meets"),  # 50
+            tie.jd_id: _m(0.9, "meets"),  # 74, but older than `high`
+        },
+    )
+    body = _list(bare, tab="recommended").json()
+    assert [i["id"] for i in body["items"]] == [str(j.id) for j in (high, tie, mid, low)]
+    assert [i["fit"]["score"] for i in body["items"]] == [74, 74, 50, 32]
+    assert body["total"] == 4
+    page2 = _list(bare, tab="recommended", page=2, page_size=3).json()
+    assert [i["id"] for i in page2["items"]] == [str(low.id)] and page2["total"] == 4
+
+
+def test_recommended_excludes_not_eligible(bare, session, fake_upstream, monkeypatch):
+    ok, bad, closed = _job(session, 0), _job(session, 1), _job(session, 2, status=JobStatus.closed)
+    _by_jd(
+        monkeypatch,
+        {ok.jd_id: _m(0.5, "meets"), bad.jd_id: _m(1.0, "fails"), closed.jd_id: _m(1.0, "meets")},
+    )
+    body = _list(bare, tab="recommended").json()
+    assert [i["id"] for i in body["items"]] == [str(ok.id)] and body["total"] == 1
+
+
+def test_none_scores_sort_last(bare, session, fake_upstream, monkeypatch):
+    fake_upstream.coverage = None
+    unscored = _job(session, 0)  # newest, but M02 gave it no evidence figure
+    no_jd = _job(session, 1, jd_id=None)
+    scored = _job(session, 2)
+    no_figure = {**_verdicts("meets")}
+    del no_figure["must_have_evidence"]
+    _by_jd(monkeypatch, {unscored.jd_id: no_figure, scored.jd_id: _m(0.3, "meets")})
+    items = _list(bare, tab="recommended").json()["items"]
+    assert [i["id"] for i in items] == [str(j.id) for j in (scored, unscored, no_jd)]
+    assert items[0]["fit"]["score"] == 30
+    assert items[1]["fit"]["score"] is None
+    assert items[2]["fit"] is None
+
+
+def test_fit_never_zero_when_no_data(bare, session, fake_upstream):
+    from backend_M21_Jobs.models import FitCache
+
+    _job(session)
+    fake_upstream.match = None
+    fake_upstream.coverage = None
+    fit_card = _list(bare).json()["items"][0]["fit"]
+    assert fit_card == {"score": None, "matched": [], "missing": [], "basis": "none"}
+
+    session.exec(delete(FitCache))
+    session.commit()
+    # A placeholder zero for a student with no resume is not a real score.
+    fake_upstream.match = {**_verdicts("meets", status="no_resume"), "must_have_evidence": 0.0}
+    fake_upstream.coverage = None
+    assert _list(bare).json()["items"][0]["fit"]["score"] is None
+    session.exec(delete(FitCache))
+    session.commit()
+    fake_upstream.coverage = {"coverage_score": 0.8}
+    assert _list(bare).json()["items"][0]["fit"]["score"] == 80  # skills only
+
+
+def test_fit_card_carries_evidence_lists(bare, session, fake_upstream):
+    _job(session)
+    fake_upstream.match = {
+        **_verdicts("meets"),
+        "evidenced": ["Python", "SQL", "Git"],
+        "unevidenced": ["Kafka", "Go", "Rust"],
+    }
+    card = _list(bare).json()["items"][0]["fit"]
+    assert card["matched"] == ["Python", "SQL"] and card["missing"] == ["Kafka", "Go"]
+    assert card["basis"] == "resume+skills"
+
+
+def test_coverage_failure_does_not_trip_breaker(bare, session, fake_upstream):
+    from backend_M21_Jobs.models import FitCache
+
+    for n in range(3):
+        _job(session, n)
+    fake_upstream.coverage = None
+    items = _list(bare, tab="recommended").json()["items"]
+    assert [c[0] for c in fake_upstream.calls].count("get_match") == 3
+    assert {i["eligibility"] for i in items} == {"eligible"}
+    assert {i["fit"]["basis"] for i in items} == {"resume only"}
+    assert {i["fit"]["score"] for i in items} == {100}
+    cached = session.exec(select(FitCache)).all()
+    assert len(cached) == 3 and all("coverage" not in row.payload for row in cached)

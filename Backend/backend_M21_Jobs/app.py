@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import models  # noqa: F401  (registers tables on SQLModel.metadata)
+from .analysis import router as analysis_router
 from .router import router
 from .schema import ensure_schema
 from .student import router as student_router
@@ -47,6 +48,7 @@ app.add_middleware(
 
 app.include_router(router)
 app.include_router(student_router)
+app.include_router(analysis_router)
 
 
 @app.get("/health", tags=["meta"])

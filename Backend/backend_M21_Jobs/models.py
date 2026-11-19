@@ -144,6 +144,20 @@ class FitCache(SQLModel, table=True):
     computed_at: datetime = _dt(default_factory=_utcnow)
 
 
+class JobCohort(SQLModel, table=True):
+    """The cohort statistics for a job, computed once and then only ever read.
+
+    `payload` is `CohortRates.model_dump()`, or None when fewer than five scored consenting
+    shortlisted applicants existed at that moment (a stored None is final too).
+    """
+
+    __tablename__ = "m21_job_cohort"
+
+    job_id: uuid.UUID = Field(primary_key=True)
+    payload: dict | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    computed_at: datetime = _dt(default_factory=_utcnow)
+
+
 class FitAnalysis(SQLModel, table=True):
     __tablename__ = "m21_fit_analysis"
 

@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import models  # noqa: F401  (registers tables on SQLModel.metadata)
 from .router import router
 from .schema import ensure_schema
+from .student import router as student_router
 
 log = logging.getLogger("uvicorn.error")
 
@@ -45,6 +46,7 @@ app.add_middleware(
 
 
 app.include_router(router)
+app.include_router(student_router)
 
 
 @app.get("/health", tags=["meta"])

@@ -138,3 +138,8 @@ def test_fake_upstream_is_steerable(fake_upstream):
     assert upstream.get_match(JD, CAND) is None
     fake_upstream.resume_owner_ok = False
     assert upstream.resume_belongs_to(RESUME, CAND) is False
+
+
+def test_non_dict_json_body_is_none(monkeypatch):
+    _mock(monkeypatch, lambda request: httpx.Response(200, json=["not", "a", "dict"]))
+    assert upstream.get_match(JD, CAND) is None

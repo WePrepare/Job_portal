@@ -52,10 +52,14 @@ def _call(
         log.warning("%s answered status %s", module, response.status_code)
         return None
     try:
-        return response.json()
+        body = response.json()
     except ValueError:
         log.warning("%s answered status %s with a non-JSON body", module, response.status_code)
         return None
+    if not isinstance(body, dict):
+        log.warning("%s answered status %s with a non-object body", module, response.status_code)
+        return None
+    return body
 
 
 def create_jd(

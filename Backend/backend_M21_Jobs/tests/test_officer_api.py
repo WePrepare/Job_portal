@@ -285,3 +285,34 @@ def test_officer_routes_refuse_students(bare):
     assert ("GET", "/v1/jobs/{job_id}/applicants") in gated
     r = bare.get(f"/v1/jobs/{uuid.uuid4()}/applicants", headers=identity_headers(STUDENT))
     assert r.status_code == 403
+
+
+def test_m02_answer_without_id_is_503_and_stores_nothing(bare, session, fake_upstream):
+    fake_upstream.jd = {"eligibility": {}}
+    r = bare.post("/v1/jobs", json=_body(), headers=OFFICER)
+    assert r.status_code == 503
+    assert r.json() == {"detail": "Job parsing unavailable"}
+    assert session.exec(select(Job)).all() == []
+
+
+def test_failed_patch_keeps_old_jd_id(bare, session, fake_upstream):
+    job = _job(session)
+    old = uuid.UUID(JD_ID)
+    job.jd_id = old
+    session.add(job)
+    session.commit()
+    fake_upstream.jd = {"eligibility": {}}  # no id
+    r = bare.patch(f"/v1/jobs/{job.id}", json={"description": "New"}, headers=OFFICER)
+    assert r.status_code == 503
+    session.refresh(job)
+    assert job.jd_id == old and job.description != "New"
+
+
+def test_min_ctc_above_max_is_422(bare, matching):
+    r = bare.post("/v1/jobs", json=_body(ctc_min_lpa=20.0, ctc_max_lpa=10.0), headers=OFFICER)
+    assert r.status_code == 422
+
+
+def test_unknown_job_field_is_422(bare, matching):
+    r = bare.post("/v1/jobs", json=_body(posted_by=str(uuid.uuid4())), headers=OFFICER)
+    assert r.status_code == 422

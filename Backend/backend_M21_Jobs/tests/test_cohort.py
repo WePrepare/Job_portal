@@ -7,7 +7,13 @@ import json
 
 import pytest
 
-from backend_M21_Jobs.cohort import MIN_COHORT, MIN_SKILL_HOLDERS, CohortRates, cohort_rates, suppression_note
+from backend_M21_Jobs.cohort import (
+    MIN_COHORT,
+    MIN_SKILL_HOLDERS,
+    CohortRates,
+    cohort_rates,
+    suppression_note,
+)
 
 
 def _a(evidenced, score=0.5, **extra):

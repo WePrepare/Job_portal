@@ -46,7 +46,7 @@ export function ApplyDialog({
   };
 
   return (
-    <Modal open onClose={onClose} labelledBy={headingId}>
+    <Modal open onClose={onClose} labelledBy={headingId} dismissable={!apply.isPending}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -64,6 +64,8 @@ export function ApplyDialog({
           <button
             type="button"
             onClick={onClose}
+            disabled={apply.isPending}
+            data-modal-close
             aria-label="Close"
             className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-faint hover:bg-surface-sunken"
           >
@@ -92,6 +94,7 @@ export function ApplyDialog({
           ) : (
             <select
               id={selectId}
+              data-autofocus
               value={resumeId}
               onChange={(event) => setResumeId(event.target.value)}
               className="mt-1.5 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
@@ -136,6 +139,7 @@ export function ApplyDialog({
           <button
             type="button"
             onClick={onClose}
+            disabled={apply.isPending}
             className="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-sunken"
           >
             Cancel

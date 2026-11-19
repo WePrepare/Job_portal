@@ -147,8 +147,11 @@ export function useApply() {
         `/v1/jobs/${jobId}/apply?candidate_id=${encodeURIComponent(candidate ?? "")}`,
         { candidate_id: candidate, resume_id: resumeId, cohort_consent: cohortConsent },
       ),
-    onSuccess: () => {
+    // On refusal too: a 409 "already applied" means the screen was out of date.
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ["m21", "applications"] });
+      qc.invalidateQueries({ queryKey: ["m21", "jobs"] });
+      qc.invalidateQueries({ queryKey: ["m21", "job"] });
       qc.invalidateQueries({ queryKey: ["m21", "updates"] });
     },
   });

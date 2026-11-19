@@ -31,7 +31,15 @@ function useFocusTrap(ref: RefObject<HTMLElement | null>, open: boolean, onClose
     if (!container) return;
 
     returnTo.current = document.activeElement as HTMLElement | null;
-    const raf = requestAnimationFrame(() => (focusableWithin(container)[0] ?? container).focus());
+    // Start on the element marked data-autofocus, else the first control that
+    // is not the Close button (data-modal-close).
+    const raf = requestAnimationFrame(() =>
+      (
+        container.querySelector<HTMLElement>("[data-autofocus]") ??
+        focusableWithin(container).find((el) => !el.hasAttribute("data-modal-close")) ??
+        container
+      ).focus(),
+    );
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -83,10 +91,13 @@ export function Modal({
   open,
   onClose,
   labelledBy,
+  dismissable = true,
   children,
 }: {
   open: boolean;
   onClose: () => void;
+  /** False while work is in flight: Escape and a click outside do nothing. */
+  dismissable?: boolean;
   /** Id of the heading inside the dialog. */
   labelledBy: string;
   children: ReactNode;
@@ -96,7 +107,11 @@ export function Modal({
   // trap's effect and pull focus back to the first control.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const close = useCallback(() => onCloseRef.current(), []);
+  const dismissRef = useRef(dismissable);
+  dismissRef.current = dismissable;
+  const close = useCallback(() => {
+    if (dismissRef.current) onCloseRef.current();
+  }, []);
   useFocusTrap(panelRef, open, close);
 
   if (!open) return null;

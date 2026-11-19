@@ -6,7 +6,7 @@
  * result in the detail pane; a phone stacks the detail under the list.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { EmptyState, ErrorNote, Icon, PageHeader, SkeletonRows } from "@ai/core";
@@ -41,12 +41,21 @@ export function JobsPage() {
   const [jobType, setJobType] = useState<JobType | "">("");
   const [ctcMin, setCtcMin] = useState("");
   const [eligibleOnly, setEligibleOnly] = useState(false);
-  const [page, setPage] = useState(1);
 
   // Typing fires one request when the student pauses, not one per keystroke.
   const q = useDebounced(search);
   const loc = useDebounced(location);
   const ctc = useDebounced(ctcMin);
+
+  /*
+    The page belongs to the filters it was chosen under. Keying it by them means
+    a new filter reads as page 1 on the very render it arrives, with no effect
+    and no wasted request for "page 3 of the old filter".
+  */
+  const filterKey = JSON.stringify([tab, q, loc, jobType, ctc, eligibleOnly]);
+  const [paging, setPaging] = useState({ key: filterKey, page: 1 });
+  const page = paging.key === filterKey ? paging.page : 1;
+  const setPage = (next: number) => setPaging({ key: filterKey, page: next });
 
   const query: JobQuery = {
     tab,
@@ -64,8 +73,11 @@ export function JobsPage() {
   const [applyTo, setApplyTo] = useState<JobDetailData | null>(null);
   const [notice, setNotice] = useState("");
 
-  // A new filter starts from page one.
-  useEffect(() => setPage(1), [tab, q, loc, jobType, ctc, eligibleOnly]);
+  // After applying, the dialog's trigger is disabled, so put focus on the notice.
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
 
   useEffect(() => {
     if (!notice) return;
@@ -101,7 +113,11 @@ export function JobsPage() {
       {/* Said once, to everyone, politely: "Application sent" and nothing else. */}
       <div aria-live="polite" role="status" className="mt-4 min-h-0">
         {notice && (
-          <p className="flex items-center gap-2 rounded-lg border border-confirmed-line bg-confirmed-soft px-3 py-2 text-sm font-medium text-confirmed">
+          <p
+            ref={noticeRef}
+            tabIndex={-1}
+            className="flex items-center gap-2 rounded-lg border border-confirmed-line bg-confirmed-soft px-3 py-2 text-sm font-medium text-confirmed outline-none"
+          >
             <Icon name="checkCircle" size={16} /> {notice}
           </p>
         )}

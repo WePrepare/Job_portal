@@ -64,7 +64,7 @@ function EligibilityPanel({ job }: { job: JobDetailData }) {
       <p className="flex items-center gap-2 font-medium text-ink">
         <Icon name="info" size={16} /> We can't check this yet
       </p>
-      {job.eligibility_note && <p className="mt-1.5 pl-6">{job.eligibility_note}.</p>}
+      {job.eligibility_note && <p className="mt-1.5 pl-6">{job.eligibility_note}</p>}
       <Link to="/resume" className="mt-1.5 inline-block pl-6 font-medium text-brand hover:underline">
         Add or update your resume
       </Link>

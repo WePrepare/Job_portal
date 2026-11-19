@@ -382,3 +382,223 @@ def test_coverage_failure_does_not_trip_breaker(bare, session, fake_upstream):
     assert {i["fit"]["score"] for i in items} == {100}
     cached = session.exec(select(FitCache)).all()
     assert len(cached) == 3 and all("coverage" not in row.payload for row in cached)
+
+
+# ---- apply with consent, applications/mine, withdraw ----
+
+from backend_M21_Jobs.models import Application, ApplicationStatus  # noqa: E402
+
+RESUME = uuid.uuid4()
+
+
+def _apply(bare, job, candidate=ME, headers=STUDENT, params=None, **body):
+    payload = {"candidate_id": str(candidate), "resume_id": str(RESUME), **body}
+    return bare.post(f"/v1/jobs/{job.id}/apply", json=payload, headers=headers, params=params)
+
+
+def _rows(session):
+    session.expire_all()
+    return list(session.exec(select(Application)).all())
+
+
+def _withdraw(bare, app_id, candidate=ME, headers=STUDENT):
+    return bare.patch(
+        f"/v1/applications/{app_id}/withdraw",
+        params={"candidate_id": str(candidate)},
+        headers=headers,
+    )
+
+
+def test_apply_closed_job_409(bare, session, fake_upstream):
+    job = _job(session, status=JobStatus.closed)
+    response = _apply(bare, job)
+    assert response.status_code == 409 and "closed" in response.json()["detail"].lower()
+
+
+def test_apply_after_deadline_409(bare, session, fake_upstream):
+    job = _job(session, deadline=datetime.now(UTC) - timedelta(minutes=1))
+    assert _apply(bare, job).status_code == 409
+
+
+def test_apply_unknown_job_404(bare, session, fake_upstream):
+    job = _job(session)
+    session.delete(job)
+    session.commit()
+    assert _apply(bare, job).status_code == 404
+
+
+def test_apply_twice_409(bare, session, fake_upstream):
+    job = _job(session)
+    assert _apply(bare, job).status_code == 201
+    assert _apply(bare, job).status_code == 409
+    assert _withdraw(bare, _rows(session)[0].id).status_code == 200
+    assert _apply(bare, job).status_code == 409
+
+
+def test_apply_with_someone_elses_resume_403(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.resume_owner_ok = False
+    response = _apply(bare, job)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "That resume isn't yours."
+    assert _rows(session) == []
+
+
+def test_apply_m01_down_is_503_not_allowed(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.resume_owner_ok = None
+    response = _apply(bare, job)
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Resume service unavailable; try again shortly."
+    assert _rows(session) == []
+
+
+def test_not_eligible_student_409_with_reasons(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = {
+        **_verdicts("meets", "fails"),
+        "verdicts": [
+            {"criterion": "cgpa", "state": "meets", "detail": "fine"},
+            {"criterion": "backlogs", "state": "fails", "detail": "2 backlogs, max 0"},
+        ],
+    }
+    response = _apply(bare, job)
+    assert response.status_code == 409
+    assert response.json()["detail"] == "You don't meet: 2 backlogs, max 0"
+    assert _rows(session) == []
+
+
+def test_unassessed_student_can_apply(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = _verdicts("unknown")
+    assert _apply(bare, job).status_code == 201
+    no_jd = _job(session, 1, jd_id=None)
+    assert _apply(bare, no_jd).status_code == 201
+
+
+def test_apply_stores_consent_flag_and_version(bare, session, fake_upstream):
+    from backend_M21_Jobs.student import CONSENT_TEXT_VERSION
+
+    assert CONSENT_TEXT_VERSION == "2026-11-19.1"
+    job = _job(session)
+    response = _apply(bare, job, cohort_consent=True)
+    assert response.status_code == 201
+    row = _rows(session)[0]
+    assert str(row.id) == response.json()["application_id"]
+    assert row.cohort_consent is True and row.consent_text_version == "2026-11-19.1"
+    assert row.consent_at is not None and row.applied_at.tzinfo is not None
+    assert row.status == ApplicationStatus.applied and row.resume_id == RESUME
+
+
+def test_consent_defaults_false_and_snapshot_absent(bare, session, fake_upstream):
+    job = _job(session)
+    assert _apply(bare, job).status_code == 201
+    row = _rows(session)[0]
+    assert row.cohort_consent is False and row.evidence_snapshot is None
+    assert row.consent_text_version == "2026-11-19.1" and row.consent_at is not None
+
+
+def test_consent_true_stores_evidence_snapshot_only_evidence_fields(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = {
+        **_verdicts("meets"),
+        "evidenced": ["python"],
+        "unevidenced": ["go"],
+        "must_have_evidence": 0.5,
+        "resume_text": "SECRET RESUME BODY",
+        "phone": "123",
+    }
+    assert _apply(bare, job, cohort_consent=True).status_code == 201
+    snap = _rows(session)[0].evidence_snapshot
+    assert set(snap) == {"evidenced", "unevidenced", "must_have_evidence", "snapshot_at"}
+    assert snap["evidenced"] == ["python"] and snap["must_have_evidence"] == 0.5
+    assert datetime.fromisoformat(snap["snapshot_at"]).tzinfo is not None
+    assert "SECRET" not in str(snap)
+
+
+def test_verdicts_stored_even_without_consent(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = _verdicts("meets", "unknown")
+    assert _apply(bare, job).status_code == 201
+    row = _rows(session)[0]
+    assert [v["state"] for v in row.verdicts] == ["meets", "unknown"]
+    assert row.evidence_snapshot is None
+
+
+def test_apply_uses_fresh_match_not_cache(bare, session, fake_upstream):
+    from backend_M21_Jobs.models import FitCache
+
+    job = _job(session)
+    session.add(
+        FitCache(
+            job_id=job.id,
+            candidate_id=ME,
+            payload={"match": _verdicts("meets")},
+            computed_at=datetime.now(UTC),
+        )
+    )
+    session.commit()
+    fake_upstream.match = _verdicts("fails")
+    assert _apply(bare, job).status_code == 409
+
+
+def test_apply_body_and_query_candidate_mismatch_422(bare, session, fake_upstream):
+    job = _job(session)
+    params = {"candidate_id": str(ME), "for_candidate": str(uuid.uuid4())}
+    assert _apply(bare, job, params=params).status_code == 422
+    assert _rows(session) == []
+
+
+def test_cannot_apply_as_another_student_403(bare, session, fake_upstream):
+    job = _job(session)
+    assert _apply(bare, job, candidate=uuid.uuid4()).status_code == 403
+    assert _rows(session) == []
+
+
+def test_consent_must_be_boolean(bare, session, fake_upstream):
+    job = _job(session)
+    for bad in ("true", "yes", 1, "false"):
+        assert _apply(bare, job, cohort_consent=bad).status_code == 422
+    assert _rows(session) == []
+
+
+def _mine(bare, candidate=ME, headers=STUDENT):
+    return bare.get(
+        "/v1/applications/mine", params={"candidate_id": str(candidate)}, headers=headers
+    )
+
+
+def test_applications_mine_lists_only_own(bare, session, fake_upstream):
+    j1, j2, j3 = _job(session, 0), _job(session, 1), _job(session, 2)
+    assert _apply(bare, j1, cohort_consent=True).status_code == 201
+    assert _apply(bare, j2).status_code == 201
+    other = uuid.uuid4()
+    other_headers = {"X-Role": "student", "X-Candidate-Id": str(other)}
+    assert _apply(bare, j3, candidate=other, headers=other_headers).status_code == 201
+    cards = _mine(bare).json()
+    assert [c["job"]["id"] for c in cards] == [str(j2.id), str(j1.id)]
+    assert set(cards[0]) == {"application_id", "job", "status", "applied_at", "cohort_consent"}
+    assert set(cards[0]["job"]) == {"id", "title", "company_name", "deadline", "status"}
+    assert cards[1]["cohort_consent"] is True and cards[0]["status"] == "applied"
+    assert _mine(bare, candidate=other).status_code == 403
+
+
+def test_withdraw_rules(bare, session, fake_upstream):
+    job = _job(session)
+    assert _apply(bare, job, cohort_consent=True).status_code == 201
+    app_id = _rows(session)[0].id
+    other = uuid.uuid4()
+    other_headers = {"X-Role": "student", "X-Candidate-Id": str(other)}
+
+    assert _withdraw(bare, uuid.uuid4()).status_code == 404
+    assert _withdraw(bare, app_id, other, other_headers).status_code == 403
+    assert _rows(session)[0].status == ApplicationStatus.applied
+    assert _withdraw(bare, app_id).status_code == 200
+    row = _rows(session)[0]
+    assert row.status == ApplicationStatus.withdrawn and row.evidence_snapshot is None
+    assert _withdraw(bare, app_id).status_code == 409
+    assert _mine(bare).json()[0]["status"] == "withdrawn"
+    row.status = ApplicationStatus.shortlisted
+    session.add(row)
+    session.commit()
+    assert _withdraw(bare, app_id).status_code == 409

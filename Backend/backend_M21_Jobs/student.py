@@ -3,16 +3,29 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
+from ai_core.guard import require_candidate
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
 
-from . import fit
+from . import fit, upstream
 from .deps import STUDENT_QUERY, SessionDep, guard, job_or_404
-from .models import Job, JobStatus, JobType, SavedJob, WorkMode
+from .models import (
+    Application,
+    ApplicationStatus,
+    Job,
+    JobStatus,
+    JobType,
+    SavedJob,
+    WorkMode,
+)
+
+#: The wording of the cohort-consent checkbox the student saw; bump it when the text changes.
+CONSENT_TEXT_VERSION = "2026-11-19.1"
 
 router = APIRouter(prefix="/v1", tags=["M21 Jobs"], dependencies=[Depends(guard)])
 
@@ -209,3 +222,161 @@ def unsave_job(job_id: uuid.UUID, candidate_id: StudentId, session: SessionDep):
         session.delete(row)
         session.commit()
     return Response(status_code=204)
+
+
+class ApplyIn(BaseModel):
+    candidate_id: uuid.UUID
+    resume_id: uuid.UUID
+    #: A real boolean, never a string; unticked unless the student says so.
+    cohort_consent: StrictBool = False
+
+
+class ApplyOut(BaseModel):
+    application_id: uuid.UUID
+
+
+class ApplicationJob(BaseModel):
+    id: uuid.UUID
+    title: str
+    company_name: str
+    deadline: datetime
+    status: JobStatus
+
+
+class ApplicationStatusOut(BaseModel):
+    application_id: uuid.UUID
+    status: ApplicationStatus
+
+
+class ApplicationCard(BaseModel):
+    application_id: uuid.UUID
+    job: ApplicationJob
+    status: ApplicationStatus
+    applied_at: datetime
+    cohort_consent: bool
+
+
+def _unmet(verdicts: list[dict]) -> str:
+    reasons = [
+        str(v.get("detail") or v["criterion"]) for v in verdicts if v.get("state") == "fails"
+    ]
+    return "You don't meet: " + "; ".join(reasons)
+
+
+def _evidence_snapshot(match: dict | None, now: datetime) -> dict | None:
+    """The evidence M02 found, and nothing else about the resume; None without a match."""
+    if match is None or not fit.well_formed(match):
+        return None
+
+    def names(key: str) -> list[str]:
+        items = match.get(key)
+        return [i for i in items if isinstance(i, str)] if isinstance(items, list) else []
+
+    score = match.get("must_have_evidence")
+    if isinstance(score, bool) or not isinstance(score, int | float):
+        score = None
+    return {
+        "evidenced": names("evidenced"),
+        "unevidenced": names("unevidenced"),
+        "must_have_evidence": score,
+        "snapshot_at": now.isoformat(),
+    }
+
+
+@router.post("/jobs/{job_id}/apply", response_model=ApplyOut, status_code=201)
+def apply(
+    job_id: uuid.UUID,
+    body: ApplyIn,
+    request: Request,
+    session: SessionDep,
+    principal=Depends(guard),
+):
+    require_candidate(principal, body.candidate_id)
+    named = {request.query_params[name] for name in STUDENT_QUERY if request.query_params.get(name)}
+    if any(value != str(body.candidate_id) for value in named):
+        raise HTTPException(422, "The student in the request body and in the URL must be the same.")
+    job = job_or_404(session, job_id)
+    now = datetime.now(UTC)
+    if job.status != JobStatus.open:
+        raise HTTPException(409, "This job is closed to applications.")
+    if now >= job.deadline:
+        raise HTTPException(409, "The deadline for this job has passed.")
+    taken = session.exec(
+        select(Application.id).where(
+            Application.job_id == job.id, Application.candidate_id == body.candidate_id
+        )
+    ).first()
+    if taken is not None:
+        raise HTTPException(409, "You have already applied to this job.")
+    owns = upstream.resume_belongs_to(body.resume_id, body.candidate_id)
+    if owns is None:
+        raise HTTPException(503, "Resume service unavailable; try again shortly.")
+    if not owns:
+        raise HTTPException(403, "That resume isn't yours.")
+
+    # A fresh M02 answer decides, never the 15-minute browse cache.
+    match = upstream.get_match(job.jd_id, body.candidate_id) if job.jd_id is not None else None
+    state, verdicts = fit.eligibility_of(match)
+    if state == fit.NOT_ELIGIBLE:
+        raise HTTPException(409, _unmet(verdicts))
+
+    application = Application(
+        job_id=job.id,
+        candidate_id=body.candidate_id,
+        resume_id=body.resume_id,
+        cohort_consent=body.cohort_consent,
+        consent_text_version=CONSENT_TEXT_VERSION,
+        consent_at=now,
+        applied_at=now,
+        verdicts=verdicts,
+        evidence_snapshot=_evidence_snapshot(match, now) if body.cohort_consent else None,
+    )
+    session.add(application)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(409, "You have already applied to this job.") from None
+    return ApplyOut(application_id=application.id)
+
+
+@router.get("/applications/mine", response_model=list[ApplicationCard])
+def my_applications(candidate_id: StudentId, session: SessionDep):
+    rows = session.exec(
+        select(Application, Job)
+        .join(Job, col(Job.id) == col(Application.job_id))
+        .where(Application.candidate_id == candidate_id)
+        .order_by(col(Application.applied_at).desc())
+    ).all()
+    return [
+        ApplicationCard(
+            application_id=application.id,
+            job=ApplicationJob(
+                id=job.id,
+                title=job.title,
+                company_name=job.company_name,
+                deadline=job.deadline,
+                status=job.status,
+            ),
+            status=application.status,
+            applied_at=application.applied_at,
+            cohort_consent=application.cohort_consent,
+        )
+        for application, job in rows
+    ]
+
+
+@router.patch("/applications/{application_id}/withdraw", response_model=ApplicationStatusOut)
+def withdraw(application_id: uuid.UUID, candidate_id: StudentId, session: SessionDep):
+    application = session.get(Application, application_id)
+    if application is None:
+        raise HTTPException(404, "Application not found")
+    if application.candidate_id != candidate_id:
+        raise HTTPException(403, "That isn't your application.")
+    if application.status != ApplicationStatus.applied:
+        raise HTTPException(409, "Only an application that is still pending can be withdrawn.")
+    application.status = ApplicationStatus.withdrawn
+    application.evidence_snapshot = None  # data minimisation; the row stays
+    session.add(application)
+    session.commit()
+    return ApplicationStatusOut(application_id=application.id, status=application.status)

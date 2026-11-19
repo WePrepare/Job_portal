@@ -8,35 +8,9 @@ import { EmptyState, ErrorNote, Icon, PageHeader, SkeletonRows } from "@ai/core"
 import { errorText, useCandidateId, useMyApplications, useWithdraw } from "../api";
 import { dateText } from "../lib/format";
 import { Modal } from "../ui/Modal";
-import type { ApplicationCard, ApplicationStatus } from "../types";
+import type { ApplicationCard } from "../types";
+import { statusChip } from "./Chips";
 import { SignInNeeded } from "./SignInNeeded";
-
-const STATUS_LABEL: Record<ApplicationStatus, string> = {
-  applied: "Applied",
-  shortlisted: "Shortlisted",
-  interview: "Interview",
-  offer: "Offer",
-  rejected: "Rejected",
-  withdrawn: "Withdrawn",
-};
-
-const STATUS_TONE: Record<ApplicationStatus, string> = {
-  applied: "border-line bg-surface-sunken text-ink-soft",
-  shortlisted: "border-brand-line bg-brand-soft text-brand",
-  interview: "border-brand-line bg-brand-soft text-brand",
-  offer: "border-confirmed-line bg-confirmed-soft text-confirmed",
-  rejected: "border-line bg-surface-sunken text-ink-soft",
-  withdrawn: "border-line bg-surface-sunken text-ink-faint",
-};
-
-/** A status this screen does not know (the backend gained one) still renders, neutrally. */
-function statusChip(status: string): { label: string; tone: string } {
-  const known = status as ApplicationStatus;
-  return {
-    label: STATUS_LABEL[known] ?? status.charAt(0).toUpperCase() + status.slice(1),
-    tone: STATUS_TONE[known] ?? "border-line bg-surface-sunken text-ink-soft",
-  };
-}
 
 function WithdrawDialog({
   application,

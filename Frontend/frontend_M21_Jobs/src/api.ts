@@ -8,16 +8,21 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError, api, candidateIdOf, sessionHeaders, useSession } from "@ai/core";
+import { ApiError, api, candidateIdOf, isStaff, sessionHeaders, useSession } from "@ai/core";
 import type {
+  Applicant,
   ApplicationCard,
+  ApplicationStatus,
   ApplicationStatusOut,
   ApplyOut,
   FeedItem,
   FitAnalysis,
   JobDetail,
   JobList,
+  JobIn,
   JobQuery,
+  OfficerJob,
+  PostedUpdate,
   ResumeSummary,
 } from "./types";
 
@@ -30,6 +35,7 @@ export const m21Keys = {
   fit: (candidate: string | null, applicationId: string) =>
     ["m21", "fit", candidate, applicationId] as const,
   updates: (candidate: string | null) => ["m21", "updates", candidate] as const,
+  applicants: (jobId: string) => ["m21", "applicants", jobId] as const,
   resumes: (candidate: string | null) => ["m21", "resumes", candidate] as const,
 };
 
@@ -226,5 +232,128 @@ export function useMyResumes() {
     queryKey: m21Keys.resumes(candidate),
     enabled: candidate !== null,
     queryFn: () => api.get<ResumeSummary[]>(`/v1/resumes/candidate/${candidate}`),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/*  Officer side                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A refusal that carries the backend's whole body. The 422 for "M02 read the
+ * criteria differently" lists what differed in `mismatches`, and `@ai/core`'s
+ * `ApiError` keeps only `detail`. It IS an `ApiError`, so `errorText` and any
+ * `instanceof ApiError` check keep working.
+ */
+export class JobRefusalError extends ApiError {
+  constructor(
+    status: number,
+    detail: string,
+    readonly mismatches: string[],
+  ) {
+    super(status, detail);
+    this.name = "JobRefusalError";
+  }
+}
+
+/** The mismatch lines of a refused posting, or [] for any other error. */
+export function mismatchesOf(error: unknown): string[] {
+  return error instanceof JobRefusalError ? error.mismatches : [];
+}
+
+/** JSON request for the officer endpoints; same headers as `api`, richer errors. */
+async function officerRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${import.meta.env.VITE_API_BASE ?? ""}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...sessionHeaders() },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let detail = response.statusText;
+    let mismatches: string[] = [];
+    try {
+      const parsed = await response.json();
+      if (typeof parsed.detail === "string") detail = parsed.detail;
+      else if (Array.isArray(parsed.detail)) detail = "Some of the fields are not valid.";
+      if (Array.isArray(parsed.mismatches)) mismatches = parsed.mismatches.map(String);
+    } catch {
+      /* non-JSON error body: keep the status text */
+    }
+    throw new JobRefusalError(response.status, detail, mismatches);
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+/** Staff-only queries stay off for a student, so no request is made on their behalf. */
+function useIsStaff(): boolean {
+  return isStaff(useSession());
+}
+
+export function useApplicants(jobId: string | undefined) {
+  const staff = useIsStaff();
+  return useQuery({
+    queryKey: m21Keys.applicants(jobId ?? ""),
+    enabled: staff && Boolean(jobId),
+    queryFn: () => officerRequest<Applicant[]>("GET", `/v1/jobs/${jobId}/applicants`),
+  });
+}
+
+function invalidateAfterJobChange(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["m21", "jobs"] });
+  qc.invalidateQueries({ queryKey: ["m21", "job"] });
+  qc.invalidateQueries({ queryKey: ["m21", "updates"] });
+}
+
+export function usePostJob() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: JobIn) => officerRequest<OfficerJob>("POST", "/v1/jobs", body),
+    onSettled: () => invalidateAfterJobChange(qc),
+  });
+}
+
+export function useCloseJob() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => officerRequest<OfficerJob>("POST", `/v1/jobs/${jobId}/close`),
+    onSettled: () => invalidateAfterJobChange(qc),
+  });
+}
+
+export function useCloseRound() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) =>
+      officerRequest<OfficerJob>("POST", `/v1/jobs/${jobId}/close-round`),
+    onSettled: () => {
+      invalidateAfterJobChange(qc);
+      qc.invalidateQueries({ queryKey: ["m21", "fit"] });
+    },
+  });
+}
+
+export function useSetApplicationStatus(jobId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ applicationId, status }: { applicationId: string; status: ApplicationStatus }) =>
+      officerRequest<ApplicationStatusOut>("PATCH", `/v1/applications/${applicationId}/status`, {
+        status,
+      }),
+    // On refusal too: a 409 means the list on screen was out of date.
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: m21Keys.applicants(jobId ?? "") });
+      qc.invalidateQueries({ queryKey: ["m21", "applications"] });
+      qc.invalidateQueries({ queryKey: ["m21", "updates"] });
+    },
+  });
+}
+
+export function usePostJobUpdate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobId, text }: { jobId: string; text: string }) =>
+      officerRequest<PostedUpdate>("POST", `/v1/jobs/${jobId}/updates`, { text }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["m21", "updates"] }),
   });
 }

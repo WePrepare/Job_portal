@@ -136,7 +136,7 @@ export interface FeedItem {
   created_at: string;
 }
 
-/** Officer request body (`POST /v1/jobs`); the officer hooks arrive in Task 13. */
+/** Officer request body (`POST /v1/jobs`). */
 export interface JobCriteria {
   min_cgpa?: number | null;
   max_backlogs?: number | null;
@@ -180,3 +180,35 @@ export interface ResumeSummary {
   parse_status: string;
   page_count: number;
 }
+
+/** The job the officer endpoints return (the slice this module reads). */
+export interface OfficerJob {
+  id: string;
+  title: string;
+  company_name: string;
+  status: JobStatus;
+  round_closed_at: string | null;
+}
+
+/** `POST /v1/jobs/{id}/updates` */
+export interface PostedUpdate {
+  id: string;
+  text: string;
+}
+
+/** The M02 branch codes an eligibility rule may name (anything else is refused). */
+export const BRANCH_CODES = [
+  "CSE",
+  "IT",
+  "ISE",
+  "ECE",
+  "EEE",
+  "EIE",
+  "MECH",
+  "CIVIL",
+  "AIDS",
+  "AIML",
+  "CSBS",
+  "CHEMICAL",
+  "BIOTECH",
+] as const;

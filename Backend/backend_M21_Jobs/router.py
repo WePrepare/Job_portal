@@ -11,7 +11,7 @@ from ai_core.identity import Principal
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlmodel import select
+from sqlmodel import func, select
 
 from . import cohort_store, notify, upstream
 from .criteria import check_parse, criteria_to_text
@@ -166,6 +166,63 @@ def _job_out(job: Job) -> dict:
 
 
 Officer = Annotated[Principal, Depends(placement_staff)]
+
+
+class OfficerJobCard(BaseModel):
+    """What the officer's job list shows. No criteria, no M02 id, no student data."""
+
+    id: uuid.UUID
+    company_name: str
+    title: str
+    job_type: JobType
+    location: str
+    work_mode: WorkMode
+    deadline: datetime
+    status: JobStatus
+    round_closed_at: datetime | None
+    applicant_count: int
+    created_at: datetime
+
+
+def _card(job: Job, applicant_count: int) -> OfficerJobCard:
+    return OfficerJobCard(
+        id=job.id,
+        company_name=job.company_name,
+        title=job.title,
+        job_type=job.job_type,
+        location=job.location,
+        work_mode=job.work_mode,
+        deadline=job.deadline,
+        status=job.status,
+        round_closed_at=job.round_closed_at,
+        applicant_count=applicant_count,
+        created_at=job.created_at,
+    )
+
+
+@router.get("/officer/jobs", response_model=list[OfficerJobCard])
+def officer_jobs(officer: Officer, session: SessionDep):
+    """Every posting, newest first, with how many live applications it has."""
+    counts = dict(
+        session.exec(
+            select(Application.job_id, func.count())
+            .where(Application.status != ApplicationStatus.withdrawn)
+            .group_by(Application.job_id)
+        ).all()
+    )
+    jobs = session.exec(select(Job).order_by(Job.created_at.desc())).all()
+    return [_card(job, counts.get(job.id, 0)) for job in jobs]
+
+
+@router.get("/officer/jobs/{job_id}", response_model=OfficerJobCard)
+def officer_job(job_id: uuid.UUID, officer: Officer, session: SessionDep):
+    job = job_or_404(session, job_id)
+    count = session.exec(
+        select(func.count())
+        .select_from(Application)
+        .where(Application.job_id == job_id, Application.status != ApplicationStatus.withdrawn)
+    ).one()
+    return _card(job, count)
 
 
 @router.post("/jobs", status_code=201)

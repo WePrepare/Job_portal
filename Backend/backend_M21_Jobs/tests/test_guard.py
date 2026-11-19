@@ -38,7 +38,7 @@ def test_every_route_that_names_a_student_refuses_strangers(bare):
 def test_officer_routes_are_staff_only(bare):
     from backend_M21_Jobs.app import app
 
-    gated = assert_staff_only(bare, app, expect_at_least=7)
+    gated = assert_staff_only(bare, app, expect_at_least=9)
     for route in (
         ("POST", "/v1/jobs"),
         ("PATCH", "/v1/jobs/{job_id}"),
@@ -47,6 +47,8 @@ def test_officer_routes_are_staff_only(bare):
         ("GET", "/v1/jobs/{job_id}/applicants"),
         ("PATCH", "/v1/applications/{application_id}/status"),
         ("POST", "/v1/jobs/{job_id}/updates"),
+        ("GET", "/v1/officer/jobs"),
+        ("GET", "/v1/officer/jobs/{job_id}"),
     ):
         assert route in gated, route
 

@@ -341,3 +341,83 @@ def test_close_round_survives_freeze_failure(bare, session, monkeypatch):
     assert response.json()["round_closed_at"] is not None
     session.refresh(job)
     assert job.round_closed_at is not None
+
+
+# ── officer job list and read ────────────────────────────────────────────────
+
+CARD_KEYS = {
+    "id",
+    "company_name",
+    "title",
+    "job_type",
+    "location",
+    "work_mode",
+    "deadline",
+    "status",
+    "round_closed_at",
+    "applicant_count",
+    "created_at",
+}
+
+
+def test_officer_jobs_lists_newest_first(bare, session):
+    now = datetime.now(UTC)
+    old = _job(session, created_at=now - timedelta(days=2))
+    new = _job(session, created_at=now)
+    mid = _job(session, created_at=now - timedelta(days=1))
+    r = bare.get("/v1/officer/jobs", headers=OFFICER)
+    assert r.status_code == 200
+    assert [row["id"] for row in r.json()] == [str(new.id), str(mid.id), str(old.id)]
+
+
+def test_applicant_count_excludes_withdrawn(bare, session):
+    job = _job(session)
+    other = _job(session)
+    _application(session, job)
+    _application(session, job, status=ApplicationStatus.shortlisted)
+    _application(session, job, status=ApplicationStatus.withdrawn)
+    _application(session, other, status=ApplicationStatus.withdrawn)
+    rows = {r["id"]: r for r in bare.get("/v1/officer/jobs", headers=OFFICER).json()}
+    assert rows[str(job.id)]["applicant_count"] == 2
+    assert rows[str(other.id)]["applicant_count"] == 0
+    one = bare.get(f"/v1/officer/jobs/{job.id}", headers=OFFICER).json()
+    assert one["applicant_count"] == 2
+
+
+def test_officer_job_detail_and_404(bare, session):
+    job = _job(session)
+    r = bare.get(f"/v1/officer/jobs/{job.id}", headers=OFFICER)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["id"] == str(job.id) and body["title"] == "SDE"
+    assert body["deadline"].endswith(("Z", "+00:00"))
+    assert body["created_at"].endswith(("Z", "+00:00"))
+    assert bare.get(f"/v1/officer/jobs/{uuid.uuid4()}", headers=OFFICER).status_code == 404
+
+
+def test_officer_jobs_carry_round_closed_at_and_status(bare, session):
+    job = _job(session)
+    card = bare.get(f"/v1/officer/jobs/{job.id}", headers=OFFICER).json()
+    assert card["round_closed_at"] is None and card["status"] == "open"
+    bare.post(f"/v1/jobs/{job.id}/close-round", headers=OFFICER)
+    card = bare.get(f"/v1/officer/jobs/{job.id}", headers=OFFICER).json()
+    assert card["round_closed_at"] is not None and card["status"] == "open"
+    assert card["round_closed_at"].endswith(("Z", "+00:00"))
+    bare.post(f"/v1/jobs/{job.id}/close", headers=OFFICER)
+    listed = bare.get("/v1/officer/jobs", headers=OFFICER).json()[0]
+    assert listed["status"] == "closed" and listed["round_closed_at"] is not None
+
+
+def test_officer_jobs_payload_has_exact_keys(bare, session):
+    job = _job(session)
+    _application(session, job)
+    assert set(bare.get(f"/v1/officer/jobs/{job.id}", headers=OFFICER).json()) == CARD_KEYS
+    rows = bare.get("/v1/officer/jobs", headers=OFFICER).json()
+    assert all(set(row) == CARD_KEYS for row in rows)
+
+
+def test_student_is_refused_on_officer_jobs(bare, session):
+    job = _job(session)
+    headers = identity_headers(STUDENT)
+    assert bare.get("/v1/officer/jobs", headers=headers).status_code == 403
+    assert bare.get(f"/v1/officer/jobs/{job.id}", headers=headers).status_code == 403

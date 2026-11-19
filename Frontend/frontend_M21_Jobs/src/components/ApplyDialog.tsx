@@ -126,10 +126,14 @@ export function ApplyDialog({
           </div>
           <p className="mt-2 pl-7 text-xs text-ink-soft">
             You can still apply without ticking this. If you don't, you'll see a comparison with the
-            job's requirements only. The placement cell sees whether you meet the job's eligibility
-            rules.
+            job's requirements only.
           </p>
         </div>
+
+        <p className="mt-3 text-xs text-ink-soft">
+          The placement cell sees whether you meet the job's eligibility rules, and the grade,
+          branch and batch read from your resume.
+        </p>
 
         <div aria-live="polite" className="mt-4 min-h-5">
           {apply.error && (

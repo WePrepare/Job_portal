@@ -58,8 +58,9 @@ the platform repos, they are not part of this one.
 ## What an officer sees
 
 Applicants appear by reference only, never a name, a resume or a fit analysis. The placement
-cell does see whether each applicant meets the job's eligibility rules (CGPA, backlogs, batch,
-branch), taken from the resume the student applied with. The Apply dialog says so.
+cell does see whether each applicant meets the job's eligibility rules, and the values read from
+the resume the student applied with (grade, branch and batch), whether or not the student ticked
+the cohort-comparison box. The Apply dialog says so.
 
 ## Closing a shortlist round
 

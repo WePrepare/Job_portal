@@ -35,8 +35,8 @@
       "module": "M04",
       "name": "Skill Graph & MNEMOS Memory",
       "repo": "https://github.com/MNEMOS-PREP/Memory",
-      "reason": "candidate theta per topic, used in the fit analysis",
-      "on_missing": "Skill match - needs M04 Skill Graph. The rest of the analysis is shown without it.",
+      "reason": "not called by M21 directly: skill coverage reaches the fit analysis through M02, which reads M04 itself",
+      "on_missing": "Skill coverage - M02 needs M04 Skill Graph for it. Without it the fit score uses the resume evidence only.",
       "base_url": "http://127.0.0.1:8104",
       "health_path": "/health",
       "required": false

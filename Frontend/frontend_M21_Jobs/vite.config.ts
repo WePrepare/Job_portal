@@ -20,6 +20,7 @@ export default defineConfig({
     port: 5221,
     proxy: {
       "/v1/jobs": { target: JOBS, changeOrigin: true },
+      "/v1/officer": { target: JOBS, changeOrigin: true },
       "/v1/applications": { target: JOBS, changeOrigin: true },
       "/v1/job-updates": { target: JOBS, changeOrigin: true },
       // Standalone only: the resume picker reads M01, and M02 is for links.

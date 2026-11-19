@@ -32,10 +32,13 @@ export function ApplyDialog({
   // Unticked by default: consent is something the student gives, never assumed.
   const [consent, setConsent] = useState(false);
 
-  // Preselect the newest resume (the list is newest-first) once it arrives.
+  // Preselect the resume M01 marks active: applications are checked against it. Fall back
+  // to the newest (the list is newest-first) when none is marked.
   const list = resumes.data ?? [];
   useEffect(() => {
-    if (!resumeId && list.length > 0) setResumeId(list[0]!.id);
+    if (!resumeId && list.length > 0) {
+      setResumeId((list.find((resume) => resume.is_active) ?? list[0]!).id);
+    }
   }, [list, resumeId]);
 
   const submit = () => {
@@ -122,8 +125,9 @@ export function ApplyDialog({
             </label>
           </div>
           <p className="mt-2 pl-7 text-xs text-ink-soft">
-            You can still apply without ticking this. If you don't, you won't get the comparison if
-            you aren't shortlisted.
+            You can still apply without ticking this. If you don't, you'll see a comparison with the
+            job's requirements only. The placement cell sees whether you meet the job's eligibility
+            rules.
           </p>
         </div>
 

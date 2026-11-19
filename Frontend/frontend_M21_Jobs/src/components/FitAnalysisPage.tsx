@@ -71,7 +71,9 @@ export function FitAnalysisPage() {
           : fit.isLoading
             ? "Preparing your comparison"
             : error
-              ? errorText(error)
+              ? calm
+                ? "Not available" // the sentence itself is shown once, in the page body
+                : errorText(error)
               : fit.data
                 ? "Analysis ready"
                 : ""}

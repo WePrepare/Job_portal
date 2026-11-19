@@ -92,7 +92,7 @@ function TabBody({ tab, job }: { tab: DetailTab; job: JobDetailData }) {
       <p>The placement cell hasn't added company details yet.</p>
       {job.company_id && (
         <Link
-          to={`/companies/${job.company_id}`}
+          to={`/companies/${encodeURIComponent(job.company_id)}`}
           className="inline-flex items-center gap-1.5 font-medium text-brand hover:underline"
         >
           See what {job.company_name} asks <Icon name="arrowRight" size={14} />
@@ -224,7 +224,7 @@ export function JobDetail({
             <Icon name="mic" size={15} /> Mock interview
           </Link>
           {job.company_id && (
-            <Link to={`/companies/${job.company_id}`} className={prepLink}>
+            <Link to={`/companies/${encodeURIComponent(job.company_id)}`} className={prepLink}>
               <Icon name="building" size={15} /> About {job.company_name}
             </Link>
           )}

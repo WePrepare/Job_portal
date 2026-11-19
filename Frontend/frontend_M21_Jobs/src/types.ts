@@ -18,11 +18,14 @@ export type ApplicationStatus =
 
 export type Eligibility = "eligible" | "not_eligible" | "unassessed";
 
-/** One checked criterion. `detail` is the sentence to show; M02 may add more keys. */
+/** One checked criterion. `detail` is a sentence written to the student (officers never see it); M02 may add more keys. */
 export interface Verdict {
   criterion: string;
   state: "meets" | "fails" | "unknown" | "scale_mismatch" | string;
   detail?: string;
+  /** What the posting demands / what the resume said, when M02 gave them. */
+  required?: string | null;
+  yours?: string | null;
   [extra: string]: unknown;
 }
 

@@ -134,7 +134,7 @@ export function ApplicantsPage() {
             : undefined
         }
         actions={
-          <Link to="/jobs" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
+          <Link to="/jobs/manage" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
             <Icon name="arrowLeft" size={14} /> All jobs
           </Link>
         }
@@ -188,8 +188,8 @@ export function ApplicantsPage() {
           ) : (
             <>
               <p className="mb-3 text-xs text-ink-soft">
-                Applicants appear by reference only. Whether you can open a resume is decided by
-                the resume service.
+                Applicants appear by reference only. Eligibility is what each student's resume
+                showed when they applied.
               </p>
               <ul className="space-y-3">
                 {rows.map((applicant) => (

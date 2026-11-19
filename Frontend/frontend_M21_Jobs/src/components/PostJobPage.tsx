@@ -71,7 +71,7 @@ export function PostJobPage() {
         title="Post a job"
         subtitle="Students see it as soon as it is posted."
         actions={
-          <Link to="/jobs" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
+          <Link to="/jobs/manage" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
             <Icon name="arrowLeft" size={14} /> All jobs
           </Link>
         }

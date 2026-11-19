@@ -1,10 +1,9 @@
 /** One applicant: who (by reference only), where they stand, the eligibility check, and next steps. */
 
-import { Link } from "react-router-dom";
-
 import { Icon } from "@ai/core";
 
 import { dateText } from "../lib/format";
+import { verdictLine } from "../lib/verdicts";
 import type { Applicant, ApplicationStatus, Verdict } from "../types";
 import { statusChip } from "./Chips";
 
@@ -28,7 +27,8 @@ const chipBase =
   "inline-flex max-w-full items-start gap-1 rounded-lg border px-2 py-1 text-xs break-words";
 
 function VerdictChip({ verdict }: { verdict: Verdict }) {
-  const text = verdict.detail ? `${verdict.criterion}: ${verdict.detail}` : verdict.criterion;
+  // Never `verdict.detail`: that sentence is written to the student ("You have ...").
+  const text = verdictLine(verdict);
   if (verdict.state === "meets") {
     return (
       <li className={`${chipBase} border-confirmed-line bg-confirmed-soft text-confirmed`}>
@@ -54,11 +54,7 @@ function VerdictChip({ verdict }: { verdict: Verdict }) {
   return (
     <li className={`${chipBase} border-line bg-surface-sunken text-ink-soft`}>
       <Icon name="info" size={12} className="mt-0.5 shrink-0" />
-      <span>
-        <span className="sr-only">Couldn&apos;t check. </span>
-        {text}
-        <span aria-hidden> (couldn&apos;t check)</span>
-      </span>
+      <span>{text}</span>
     </li>
   );
 }
@@ -116,13 +112,6 @@ export function ApplicantRow({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Link
-          to={`/resumes/${applicant.resume_id}`}
-          aria-label={`Open resume for applicant ${ref}`}
-          className="mr-2 text-sm font-medium text-brand hover:underline"
-        >
-          Open resume
-        </Link>
         {moves.map((move) => (
           <button
             key={move.to}

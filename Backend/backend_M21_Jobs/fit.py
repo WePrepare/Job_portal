@@ -18,18 +18,55 @@ NOT_ELIGIBLE = "not_eligible"
 UNASSESSED = "unassessed"
 
 
+def well_formed(match: object) -> bool:
+    """True when an M02 answer has the shape this module reads."""
+    if not isinstance(match, dict):
+        return False
+    verdicts = match.get("verdicts", [])
+    if not isinstance(verdicts, list):
+        return False
+    for verdict in verdicts:
+        if not isinstance(verdict, dict):
+            return False
+        if not isinstance(verdict.get("criterion"), str) or not isinstance(
+            verdict.get("state"), str
+        ):
+            return False
+    resume_id = match.get("resume_id")
+    if resume_id is not None:
+        try:
+            uuid.UUID(str(resume_id))
+        except ValueError:
+            return False
+    return True
+
+
 def eligibility_of(match: dict | None) -> tuple[str, list[dict]]:
-    """Fails beat unknown: one failed criterion makes a student not eligible, while
-    an unknown grade or a missing match only leaves them unassessed."""
-    if match is None:
+    """Conservative: `eligible` only for a readable resume where every verdict meets.
+    One failed criterion is `not_eligible`; anything else uncertain is `unassessed`."""
+    if match is None or not well_formed(match):
         return UNASSESSED, []
     verdicts = list(match.get("verdicts") or [])
-    states = {v.get("state") for v in verdicts}
+    states = {v["state"] for v in verdicts}
     if "fails" in states:
         return NOT_ELIGIBLE, verdicts
-    if match.get("resume_status") != "ok" or states & {"unknown", "scale_mismatch"}:
-        return UNASSESSED, verdicts
-    return ELIGIBLE, verdicts
+    if match.get("resume_status") == "ok" and states <= {"meets"}:
+        return ELIGIBLE, verdicts
+    return UNASSESSED, verdicts
+
+
+def eligibility_note(match: dict | None) -> str | None:
+    """Why a student is unassessed, in a sentence; None when they are not."""
+    state, verdicts = eligibility_of(match)
+    if state != UNASSESSED:
+        return None
+    if match is None or not well_formed(match):
+        return "The eligibility checker is unavailable right now"
+    if match.get("resume_status") == "no_resume":
+        return "No resume on file yet"
+    if any(v["state"] in ("unknown", "scale_mismatch") for v in verdicts):
+        return "We couldn't read a grade on your resume"
+    return "The eligibility checker is unavailable right now"
 
 
 def load_match(
@@ -46,8 +83,8 @@ def load_match(
         if match is not None:
             return match
     match = upstream.get_match(job.jd_id, candidate_id)
-    if match is None:
-        return None
+    if match is None or not well_formed(match):
+        return None  # down or malformed: degrade, and do not cache
     resume_id = match.get("resume_id")
     if row is None:
         row = FitCache(job_id=job.id, candidate_id=candidate_id)

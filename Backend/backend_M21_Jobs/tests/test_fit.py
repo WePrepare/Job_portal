@@ -53,6 +53,11 @@ def test_eligibility_rule_table():
     assert fit.eligibility_of(_match("scale_mismatch"))[0] == "unassessed"
     assert fit.eligibility_of(_match("meets", status="no_resume"))[0] == "unassessed"
     assert fit.eligibility_of(None) == ("unassessed", [])
+    assert fit.eligibility_of(_match())[0] == "eligible"  # no criteria stated
+    assert fit.eligibility_of(_match("meets", "pending"))[0] == "unassessed"
+    assert fit.eligibility_of(_match("meets", "pending", "fails"))[0] == "not_eligible"
+    assert fit.eligibility_of({"verdicts": [{"state": "meets"}]})[0] == "unassessed"
+    assert fit.eligibility_of({"resume_status": "ok", "verdicts": "x"})[0] == "unassessed"
 
 
 def test_cache_reused_within_ttl_and_refreshed_after(session, fake_upstream):

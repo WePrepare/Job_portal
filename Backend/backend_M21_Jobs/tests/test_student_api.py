@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlmodel import select
+from sqlmodel import delete, select
 
 from backend_M21_Jobs.models import Job, JobStatus, JobType, SavedJob
 
@@ -169,3 +169,109 @@ def test_student_cannot_list_for_another_candidate(bare, session, fake_upstream)
     r = bare.get("/v1/jobs", params={"for_candidate": str(uuid.uuid4())}, headers=STUDENT)
     assert r.status_code == 403
     assert _save(bare, uuid.uuid4(), candidate=uuid.uuid4()).status_code == 403
+
+
+def _calls_for(fake_upstream, candidate):
+    return [c for c in fake_upstream.calls if c[0] == "get_match" and c[2] == candidate]
+
+
+def test_two_student_names_naming_different_students_is_422(bare, session, fake_upstream):
+    _job(session)
+    victim = uuid.uuid4()
+    r = bare.get(
+        "/v1/jobs",
+        params={"candidate_id": str(ME), "for_candidate": str(victim)},
+        headers=STUDENT,
+    )
+    assert r.status_code == 422
+    assert "Name one student, not two." in r.text
+    assert _calls_for(fake_upstream, victim) == []
+    job = _job(session, 1)
+    r = bare.get(
+        f"/v1/jobs/{job.id}",
+        params={"candidate_id": str(ME), "for_candidate": str(victim)},
+        headers=STUDENT,
+    )
+    assert r.status_code == 422
+    assert _calls_for(fake_upstream, victim) == []
+
+
+def test_two_student_names_naming_the_same_student_works(bare, session, fake_upstream):
+    _job(session)
+    r = bare.get(
+        "/v1/jobs",
+        params={"candidate_id": str(ME), "for_candidate": str(ME)},
+        headers=STUDENT,
+    )
+    assert r.status_code == 200 and r.json()["total"] == 1
+
+
+def test_no_student_name_is_422(bare, session, fake_upstream):
+    assert bare.get("/v1/jobs", headers=STUDENT).status_code == 422
+    assert bare.put(f"/v1/jobs/{uuid.uuid4()}/save", headers=STUDENT).status_code == 422
+
+
+def test_save_two_name_attack_is_refused(bare, session, fake_upstream):
+    job = _job(session)
+    victim = uuid.uuid4()
+    for method in ("put", "delete"):
+        r = getattr(bare, method)(
+            f"/v1/jobs/{job.id}/save",
+            params={"candidate_id": str(ME), "for_candidate": str(victim)},
+            headers=STUDENT,
+        )
+        assert r.status_code == 422
+    assert session.exec(select(SavedJob)).all() == []
+
+
+def test_m02_down_makes_one_call_per_request(bare, session, fake_upstream):
+    for n in range(5):
+        _job(session, n)
+    fake_upstream.match = None
+    body = _list(bare, eligible_only="true").json()
+    assert [c for c in fake_upstream.calls if c[0] == "get_match"].__len__() == 1
+    assert body["total"] == 5
+    assert {c["eligibility"] for c in body["items"]} == {"unassessed"}
+
+
+def test_like_wildcards_in_search_are_literal(bare, session, fake_upstream):
+    _job(session, 0)
+    _job(session, 1, title="100% remote", location="Pune_East")
+    assert _list(bare, q="%").json()["total"] == 1
+    assert _list(bare, q="_").json()["total"] == 0
+    assert _list(bare, location="%").json()["total"] == 0
+    assert _list(bare, location="u_e").json()["total"] == 0
+    assert _list(bare, location="Pune_East").json()["total"] == 1
+
+
+def test_malformed_upstream_payload_degrades_and_is_not_cached(bare, session, fake_upstream):
+    from backend_M21_Jobs.models import FitCache
+
+    _job(session)
+    fake_upstream.match = {"resume_status": "ok", "verdicts": [{"state": "meets"}]}
+    assert _list(bare).json()["items"][0]["eligibility"] == "unassessed"
+    fake_upstream.match = {**_verdicts("meets"), "resume_id": "not-a-uuid"}
+    assert _list(bare).json()["items"][0]["eligibility"] == "unassessed"
+    assert session.exec(select(FitCache)).all() == []
+
+
+def test_eligibility_note_by_cause(bare, session, fake_upstream):
+    from backend_M21_Jobs.models import FitCache
+
+    _job(session)
+
+    def note():
+        session.exec(delete(FitCache))  # a fresh match each time, not the cached one
+        session.commit()
+        return _list(bare).json()["items"][0]["eligibility_note"]
+
+    fake_upstream.match = _verdicts("meets", status="no_resume")
+    assert note() == "No resume on file yet"
+    fake_upstream.match = _verdicts("meets", "unknown")
+    assert note() == "We couldn't read a grade on your resume"
+    fake_upstream.match = None
+    assert note() == "The eligibility checker is unavailable right now"
+    fake_upstream.match = _verdicts("meets")
+    assert note() is None
+    fake_upstream.match = _verdicts("fails")
+    assert note() is None

@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from ai_core.db import get_session
 from ai_core.guard import candidate_guard, require_role
 from ai_core.identity import Principal, Role
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlmodel import Session, col, func, select
@@ -327,6 +327,7 @@ class JobCard(BaseModel):
     status: JobStatus
     created_at: datetime
     eligibility: Literal["eligible", "not_eligible", "unassessed"]
+    eligibility_note: str | None = None
     verdicts: list[Verdict]
     saved: bool
     #: {score, matched, missing}; filled by the recommended tab (Task 7).
@@ -343,15 +344,56 @@ class JobPage(BaseModel):
     page: int
 
 
-def _card(
-    job: Job, eligibility: str, verdicts: list[dict], saved: bool, model: type[JobCard] = JobCard
-):
+def _card(job: Job, assessment: tuple, saved: bool, model: type[JobCard] = JobCard):
+    eligibility, verdicts, note = assessment
     fields = {
         name: getattr(job, name)
         for name in model.model_fields
-        if name not in ("eligibility", "verdicts", "saved", "fit")
+        if name not in ("eligibility", "eligibility_note", "verdicts", "saved", "fit")
     }
-    return model(**fields, eligibility=eligibility, verdicts=verdicts, saved=saved)
+    return model(
+        **fields, eligibility=eligibility, eligibility_note=note, verdicts=verdicts, saved=saved
+    )
+
+
+def student_id(request: Request) -> uuid.UUID:
+    """The one student a request is about, read the way `candidate_guard` reads it.
+
+    The guard checks the first name present in STUDENT_QUERY, so a handler that read a
+    different one could be pointed at someone else. Two names must agree.
+    """
+    values = {
+        request.query_params[name]
+        for name in STUDENT_QUERY
+        if request.query_params.get(name)
+    }
+    if len(values) > 1:
+        raise HTTPException(422, "Name one student, not two.")
+    if not values:
+        raise HTTPException(422, "Name the student with candidate_id or for_candidate.")
+    try:
+        return uuid.UUID(values.pop())
+    except ValueError:
+        raise HTTPException(422, "The student id is not a valid id.") from None
+
+
+StudentId = Annotated[uuid.UUID, Depends(student_id)]
+
+
+def _assess_with(session: Session, candidate_id: uuid.UUID):
+    """An assessor that stops calling M02 for the rest of the request once it fails."""
+    down = False
+
+    def assess(job: Job) -> tuple[str, list[dict], str | None]:
+        nonlocal down
+        match = None
+        if job.jd_id is not None and not down:
+            match = fit.load_match(session, job, candidate_id)
+            down = match is None
+        state, verdicts = fit.eligibility_of(match)
+        return state, verdicts, fit.eligibility_note(match)
+
+    return assess
 
 
 def _saved_ids(session: Session, candidate_id: uuid.UUID) -> set[uuid.UUID]:
@@ -362,7 +404,7 @@ def _saved_ids(session: Session, candidate_id: uuid.UUID) -> set[uuid.UUID]:
 @router.get("/jobs", response_model=JobPage)
 def list_jobs(
     session: SessionDep,
-    for_candidate: uuid.UUID,
+    candidate_id: StudentId,
     tab: Literal["all", "saved"] = "all",
     q: str | None = None,
     location: str | None = None,
@@ -372,52 +414,51 @@ def list_jobs(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 4,
 ):
-    saved = _saved_ids(session, for_candidate)
+    saved = _saved_ids(session, candidate_id)
     query = select(Job)
     if tab == "saved":
         query = query.where(col(Job.id).in_(saved))
     else:
         query = query.where(Job.status == JobStatus.open)
     if q:
-        like = f"%{q.lower()}%"
+        needle = q.lower()
         query = query.where(
-            func.lower(Job.title).like(like)
-            | func.lower(Job.company_name).like(like)
-            | func.lower(Job.description).like(like)
+            func.lower(Job.title).contains(needle, autoescape=True)
+            | func.lower(Job.company_name).contains(needle, autoescape=True)
+            | func.lower(Job.description).contains(needle, autoescape=True)
         )
     if location:
-        query = query.where(func.lower(Job.location).like(f"%{location.lower()}%"))
+        query = query.where(func.lower(Job.location).contains(location.lower(), autoescape=True))
     if job_type:
         query = query.where(Job.job_type == job_type)
     if ctc_min is not None:
         query = query.where(col(Job.ctc_max_lpa) >= ctc_min)
     jobs = list(session.exec(query.order_by(col(Job.created_at).desc())).all())
 
-    def assess(job: Job) -> tuple[Job, str, list[dict]]:
-        return (job, *fit.eligibility_of(fit.load_match(session, job, for_candidate)))
-
+    assess = _assess_with(session, candidate_id)
     start = (page - 1) * page_size
     if eligible_only:
         # The filter has to run before paging, so every matching job is assessed.
-        assessed = [row for row in map(assess, jobs) if row[1] != fit.NOT_ELIGIBLE]
+        assessed = [(job, assess(job)) for job in jobs]
+        assessed = [row for row in assessed if row[1][0] != fit.NOT_ELIGIBLE]
         total, window = len(assessed), assessed[start : start + page_size]
     else:
         total = len(jobs)
-        window = [assess(job) for job in jobs[start : start + page_size]]
-    items = [_card(job, state, verdicts, job.id in saved) for job, state, verdicts in window]
+        window = [(job, assess(job)) for job in jobs[start : start + page_size]]
+    items = [_card(job, assessment, job.id in saved) for job, assessment in window]
     return JobPage(items=items, total=total, page=page)
 
 
 @router.get("/jobs/{job_id}", response_model=JobDetail)
-def get_job(job_id: uuid.UUID, for_candidate: uuid.UUID, session: SessionDep):
+def get_job(job_id: uuid.UUID, candidate_id: StudentId, session: SessionDep):
     job = _job_or_404(session, job_id)
-    state, verdicts = fit.eligibility_of(fit.load_match(session, job, for_candidate))
-    saved = job.id in _saved_ids(session, for_candidate)
-    return _card(job, state, verdicts, saved, JobDetail)
+    assessment = _assess_with(session, candidate_id)(job)
+    saved = job.id in _saved_ids(session, candidate_id)
+    return _card(job, assessment, saved, JobDetail)
 
 
 @router.put("/jobs/{job_id}/save", status_code=204)
-def save_job(job_id: uuid.UUID, candidate_id: uuid.UUID, session: SessionDep):
+def save_job(job_id: uuid.UUID, candidate_id: StudentId, session: SessionDep):
     _job_or_404(session, job_id)
     if session.get(SavedJob, (job_id, candidate_id)) is None:
         session.add(SavedJob(job_id=job_id, candidate_id=candidate_id))
@@ -426,7 +467,7 @@ def save_job(job_id: uuid.UUID, candidate_id: uuid.UUID, session: SessionDep):
 
 
 @router.delete("/jobs/{job_id}/save", status_code=204)
-def unsave_job(job_id: uuid.UUID, candidate_id: uuid.UUID, session: SessionDep):
+def unsave_job(job_id: uuid.UUID, candidate_id: StudentId, session: SessionDep):
     row = session.get(SavedJob, (job_id, candidate_id))
     if row is not None:
         session.delete(row)

@@ -154,16 +154,23 @@ export function ApplicationsPage() {
     after a withdraw (or a refused one), remember which application it was and,
     once the data shows it is no longer pending, park focus on the list. Effects
     only: nothing here depends on timing or on document.activeElement.
+
+    The flag is one-shot and only acts on the refresh that this withdraw started:
+    we wait for that refresh to settle, then either move focus (the row is no
+    longer "applied") or just drop the flag (still "applied", or gone). Without
+    that, a failed withdraw would leave the flag armed, and a later refetch that
+    changes the row (an officer shortlisting it, a window-focus refresh) would
+    pull focus to the list at a random moment.
   */
   const listRef = useRef<HTMLElement>(null);
   const [refocusFor, setRefocusFor] = useState<string | null>(null);
   useEffect(() => {
-    if (refocusFor === null || withdrawing !== null || !applications.data) return;
-    const row = applications.data.find((a) => a.application_id === refocusFor);
-    if (row && row.status === "applied") return; // refresh not landed yet; run again when it does
-    listRef.current?.focus();
+    if (refocusFor === null || withdrawing !== null) return;
+    if (applications.isFetching) return; // wait for the refresh to settle
+    const row = applications.data?.find((a) => a.application_id === refocusFor);
+    if (row && row.status !== "applied") listRef.current?.focus();
     setRefocusFor(null);
-  }, [refocusFor, withdrawing, applications.data]);
+  }, [refocusFor, withdrawing, applications.data, applications.isFetching]);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -205,7 +212,10 @@ export function ApplicationsPage() {
               <Row
                 key={application.application_id}
                 application={application}
-                onWithdraw={() => setWithdrawing(application)}
+                onWithdraw={() => {
+                  setRefocusFor(null); // a new dialog supersedes any pending refocus
+                  setWithdrawing(application);
+                }}
               />
             ))}
           </ul>

@@ -158,6 +158,14 @@ def _saved_ids(session: Session, candidate_id: uuid.UUID) -> set[uuid.UUID]:
     return set(rows.all())
 
 
+def _same_resume(active: object, chosen: uuid.UUID) -> bool:
+    """False only when both ids parse and differ; an id that cannot be compared never refuses."""
+    try:
+        return uuid.UUID(str(active)) == chosen
+    except ValueError:
+        return True
+
+
 @router.get("/jobs", response_model=JobPage)
 def list_jobs(
     session: SessionDep,
@@ -332,15 +340,16 @@ def apply(
     if job.jd_id is not None and (match is None or not fit.well_formed(match)):
         # Never store an unverified application: no verdicts would read as "met everything".
         raise HTTPException(503, "Eligibility check unavailable; try again shortly.")
-    state, verdicts = fit.eligibility_of(match)
-    if state == fit.NOT_ELIGIBLE:
-        raise HTTPException(409, _unmet(verdicts))
-    # Verdicts and the cohort snapshot are M02's, computed on the ACTIVE resume.
+    # Verdicts and the cohort snapshot are M02's, computed on the ACTIVE resume; check that
+    # first so a wrong pick is never told it fails a criterion.
     active = match.get("resume_id") if match is not None else None
-    if active is not None and str(active) != str(body.resume_id):
+    if active is not None and not _same_resume(active, body.resume_id):
         raise HTTPException(
             409, "Applications use your active resume; make it active in Resume first."
         )
+    state, verdicts = fit.eligibility_of(match)
+    if state == fit.NOT_ELIGIBLE:
+        raise HTTPException(409, _unmet(verdicts))
 
     application = Application(
         job_id=job.id,

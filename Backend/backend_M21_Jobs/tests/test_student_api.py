@@ -662,3 +662,27 @@ def test_apply_when_match_names_no_resume_still_works(bare, session, fake_upstre
     job = _job(session)
     fake_upstream.match = {**_verdicts("meets", status="no_resume"), "resume_id": None}
     assert _apply(bare, job).status_code == 201
+
+
+def test_wrong_resume_beats_not_eligible_refusal(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = {**_verdicts("meets", "fails"), "resume_id": str(uuid.uuid4())}
+    response = _apply(bare, job, cohort_consent=True)
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Applications use your active resume; make it active in Resume first."
+    )
+    assert _rows(session) == []
+
+
+def test_same_resume_id_in_other_formatting_is_not_refused(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = {**_verdicts("meets"), "resume_id": str(RESUME).upper()}
+    assert _apply(bare, job).status_code == 201
+
+
+def test_unparsable_active_resume_id_skips_the_check(bare, session, fake_upstream, monkeypatch):
+    job = _job(session)
+    monkeypatch.setattr("backend_M21_Jobs.fit.well_formed", lambda match: True)
+    fake_upstream.match = {**_verdicts("meets"), "resume_id": "not-a-uuid"}
+    assert _apply(bare, job).status_code == 201

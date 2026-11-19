@@ -264,6 +264,12 @@ def patch_job(job_id: uuid.UUID, body: JobPatch, officer: Officer, session: Sess
     for required in ("company_name", "title", "job_type", "location", "work_mode", "deadline"):
         if required in changes and changes[required] is None:
             raise HTTPException(422, f"{required} cannot be cleared")
+    low = changes.get("ctc_min_lpa", job.ctc_min_lpa)
+    high = changes.get("ctc_max_lpa", job.ctc_max_lpa)
+    if low is not None and high is not None and low > high:
+        raise HTTPException(
+            422, "The lowest CTC cannot be more than the highest CTC, including the saved values."
+        )
     criteria = job.criteria
     if body.criteria is not None:
         criteria = body.criteria.model_dump(exclude_none=True)

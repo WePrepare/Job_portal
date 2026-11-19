@@ -482,3 +482,40 @@ def test_patch_rejects_unknown_fields_and_inverted_ctc(bare, session, fake_upstr
     assert bare.patch(url, json=bad, headers=OFFICER).status_code == 422
     ok = {"ctc_min_lpa": 5.0, "ctc_max_lpa": 10.0}
     assert bare.patch(url, json=ok, headers=OFFICER).status_code == 200
+
+
+def _ctc_job(session):
+    return _job(session, ctc_min_lpa=5.0, ctc_max_lpa=10.0)
+
+
+def test_patch_only_min_above_stored_max_422_and_unchanged(bare, session, fake_upstream):
+    job = _ctc_job(session)
+    r = bare.patch(f"/v1/jobs/{job.id}", json={"ctc_min_lpa": 20.0}, headers=OFFICER)
+    assert r.status_code == 422 and isinstance(r.json()["detail"], str)
+    session.expire_all()
+    stored = session.get(Job, job.id)
+    assert (stored.ctc_min_lpa, stored.ctc_max_lpa) == (5.0, 10.0)
+
+
+def test_patch_only_max_below_stored_min_422_and_unchanged(bare, session, fake_upstream):
+    job = _ctc_job(session)
+    r = bare.patch(f"/v1/jobs/{job.id}", json={"ctc_max_lpa": 2.0}, headers=OFFICER)
+    assert r.status_code == 422
+    session.expire_all()
+    stored = session.get(Job, job.id)
+    assert (stored.ctc_min_lpa, stored.ctc_max_lpa) == (5.0, 10.0)
+
+
+def test_patch_raising_both_and_single_valid_field_work(bare, session, fake_upstream):
+    job = _ctc_job(session)
+    url = f"/v1/jobs/{job.id}"
+    assert (
+        bare.patch(
+            url, json={"ctc_min_lpa": 20.0, "ctc_max_lpa": 30.0}, headers=OFFICER
+        ).status_code
+        == 200
+    )
+    assert bare.patch(url, json={"ctc_min_lpa": 25.0}, headers=OFFICER).status_code == 200
+    session.expire_all()
+    stored = session.get(Job, job.id)
+    assert (stored.ctc_min_lpa, stored.ctc_max_lpa) == (25.0, 30.0)

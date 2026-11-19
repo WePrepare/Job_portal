@@ -622,3 +622,10 @@ def test_apply_job_without_jd_id_stores_null_verdicts(bare, session, fake_upstre
     officer = {"X-Role": "placement_officer", "X-Candidate-Id": str(uuid.uuid4())}
     listed = bare.get(f"/v1/jobs/{job.id}/applicants", headers=officer)
     assert listed.status_code == 200 and listed.json()[0]["verdicts"] is None
+
+
+def test_no_resume_snapshot_has_no_score(bare, session, fake_upstream):
+    job = _job(session)
+    fake_upstream.match = {**_verdicts("meets", status="no_resume"), "must_have_evidence": 0.0}
+    assert _apply(bare, job, cohort_consent=True).status_code == 201
+    assert _rows(session)[0].evidence_snapshot["must_have_evidence"] is None

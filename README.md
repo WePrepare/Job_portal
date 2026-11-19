@@ -22,3 +22,9 @@ python -m venv .venv
 ```
 
 `GET /health` returns `{"status":"ok","module":"M21"}`.
+
+## Closing a shortlist round
+
+Officers must set the final shortlisted / interview / offer statuses BEFORE closing the round
+(`POST /v1/jobs/{id}/close-round`): the anonymous cohort used for students' fit analyses is
+frozen at that moment and is never recomputed, so later status changes do not affect it.

@@ -167,3 +167,36 @@ def test_raising_model_falls_back():
 
     llm.set_llm(Boom())
     assert explain.write_summary(explain.build_analysis(_match(), None, None)).endswith(CLOSER)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "You weren't shortlisted because of Go.",
+        "Not shortlisted because the profile was thin.",
+        "You were Rejected due to gaps.",
+        "The Reason For Your Rejection is clear.",
+        "That was the reason you missed out.",
+        "Why you were rejected: no K8s.",
+        "REJECTED BECAUSE of skills.",
+    ],
+)
+def test_broader_banned_phrases_discarded(reply):
+    llm.set_llm(_Model(reply))
+    text = explain.write_summary(explain.build_analysis(_match(), None, None))
+    assert reply not in text and text.endswith(CLOSER)
+
+
+def test_summary_call_allows_1000_tokens():
+    seen = {}
+
+    class Spy:
+        name = "spy"
+
+        def complete(self, *, system, user, max_tokens=600):
+            seen["n"] = max_tokens
+            return "ok."
+
+    llm.set_llm(Spy())
+    explain.write_summary(explain.build_analysis(_match(), None, None))
+    assert seen["n"] == 1000

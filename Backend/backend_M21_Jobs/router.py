@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlmodel import select
 
-from . import notify, upstream
+from . import cohort_store, notify, upstream
 from .criteria import check_parse, criteria_to_text
 from .deps import STUDENT_QUERY, SessionDep, guard, job_or_404, placement_staff
 from .models import (
@@ -231,6 +231,8 @@ def close_round(job_id: uuid.UUID, officer: Officer, session: SessionDep):
     job.round_closed_at = datetime.now(UTC)
     session.add(job)
     session.commit()
+    # Freeze the anonymous cohort now, from the statuses as they stand (idempotent).
+    cohort_store.freeze_cohort(session, job)
     session.refresh(job)
     return _job_out(job)
 

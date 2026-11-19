@@ -31,7 +31,10 @@ def test_text_backlog_limit_and_partial_rules():
 
 def test_text_empty_when_nothing_set():
     assert criteria_to_text({}) == ""
-    assert criteria_to_text({"min_cgpa": None, "max_backlogs": None, "batch": None, "branches": None}) == ""
+    assert (
+        criteria_to_text({"min_cgpa": None, "max_backlogs": None, "batch": None, "branches": None})
+        == ""
+    )
 
 
 def test_check_parse_empty_when_equal():

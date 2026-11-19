@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from . import cohort as cohort_mod
 from . import llm
@@ -29,8 +30,13 @@ CLOSER = (
     "so this is a comparison, not a reason."
 )
 
-#: A model reply containing any of these is thrown away.
-BANNED_PHRASES = ("rejected because", "why you were rejected", "the reason you")
+#: A model reply matching this is thrown away (it would state or imply a reason).
+BANNED = re.compile(
+    r"\b(rejected|shortlisted|selected|hired)\s+(because|due\s+to)\b"
+    r"|\b(why|reason)\b[^.]{0,40}\b(rejected|rejection|shortlisted|selected)\b"
+    r"|\bthe\s+reason\s+you\b",
+    re.IGNORECASE,
+)
 
 _NEXT_STEP_TEXT = {
     "practise": "practise it (a mock interview or skill check)",
@@ -156,13 +162,13 @@ def _template(analysis: dict) -> str:
 def _model_text(analysis: dict) -> str | None:
     try:
         reply = llm.get_llm().complete(
-            system=_SYSTEM, user=json.dumps(analysis, sort_keys=True), max_tokens=500
+            system=_SYSTEM, user=json.dumps(analysis, sort_keys=True), max_tokens=1000
         )
     except Exception as exc:  # noqa: BLE001 - any failure means the template
         log.warning("summary model failed: %s", type(exc).__name__)
         return None
     text = reply.strip() if isinstance(reply, str) else ""
-    if not text or any(p in text.lower() for p in BANNED_PHRASES):
+    if not text or BANNED.search(text):
         return None
     return text
 

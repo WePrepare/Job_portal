@@ -273,6 +273,8 @@ def _evidence_snapshot(match: dict | None, now: datetime) -> dict | None:
         return [i for i in items if isinstance(i, str)] if isinstance(items, list) else []
 
     score = match.get("must_have_evidence")
+    if match.get("resume_status") != "ok":
+        score = None  # a placeholder figure with no resume behind it must never count
     if isinstance(score, bool) or not isinstance(score, int | float):
         score = None
     return {

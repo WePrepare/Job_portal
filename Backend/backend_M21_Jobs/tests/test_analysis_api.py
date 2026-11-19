@@ -225,7 +225,7 @@ def test_officer_cannot_read_analysis(bare, session, mine):
     )
     assert r.status_code == 403
     r = bare.get(f"/v1/applications/{me.id}/fit-analysis", headers=OFFICER)
-    assert r.status_code in (403, 422)
+    assert r.status_code == 403
 
 
 def test_other_students_application_is_403(bare, session, mine):
@@ -339,3 +339,89 @@ def test_model_summary_is_stored_and_banned_phrases_dropped(bare, session, mine)
     llm.set_llm(Banned())
     summary = _get(bare, me).json()["summary"]
     assert "rejected because" not in summary and summary.endswith(CLOSER)
+
+
+def _close(bare, job):
+    return bare.post(f"/v1/jobs/{job.id}/close-round", headers=OFFICER)
+
+
+def test_close_round_freezes_cohort(bare, session, fake_upstream):
+    job = _job(session, closed=False)
+    _pool(session, job, 5)
+    assert session.get(JobCohort, job.id) is None
+    assert _close(bare, job).status_code == 200
+    row = session.get(JobCohort, job.id)
+    assert row is not None and row.payload is not None
+
+
+def test_close_round_is_idempotent_and_never_recomputes(bare, session, fake_upstream):
+    job = _job(session, closed=False)
+    pool = _pool(session, job, 4)
+    _close(bare, job)
+    assert session.get(JobCohort, job.id).payload is None  # suppressed, and final
+    _pool(session, job, 3)
+    _close(bare, job)
+    session.expire_all()
+    assert session.get(JobCohort, job.id).payload is None
+    assert len(session.exec(select(JobCohort)).all()) == 1
+    assert pool
+
+
+def test_statuses_changed_after_close_do_not_change_cohort(bare, session, mine):
+    job, me = mine
+    pool = _pool(session, job, 5)
+    _close(bare, job)
+    before = dict(session.get(JobCohort, job.id).payload)
+    for member in pool:
+        member.status = ApplicationStatus.rejected
+        session.add(member)
+    session.commit()
+    assert _get(bare, me).json()["cohort_used"] is True
+    session.expire_all()
+    assert dict(session.get(JobCohort, job.id).payload) == before
+
+
+def test_non_consenting_first_requester_does_not_decide_the_cohort(bare, session, mine):
+    job, me = mine
+    _pool(session, job, 5)
+    quiet = _app(session, job, ApplicationStatus.rejected, consent=False)
+    assert _get(bare, quiet).json()["cohort_used"] is False
+    assert session.get(JobCohort, job.id).payload is not None
+    assert _get(bare, me).json()["cohort_used"] is True
+
+
+def test_integrity_error_race_rereads_winner(session, mine, monkeypatch):
+    from sqlmodel import Session
+
+    from backend_M21_Jobs import cohort_store
+
+    job, _ = mine
+    _pool(session, job, 5)
+    winner = {"rates": {"K8s": 77}, "median_must_have": 0.4}
+    real_compute = cohort_store._compute
+
+    def compute_then_lose_race(sess, j):
+        computed = real_compute(sess, j)
+        with Session(sess.get_bind()) as other:  # a competing request stores first
+            other.add(JobCohort(job_id=j.id, payload=winner))
+            other.commit()
+        return computed
+
+    monkeypatch.setattr(cohort_store, "_compute", compute_then_lose_race)
+    cohort = cohort_store.freeze_cohort(session, job)
+    assert cohort is not None and cohort.rates == {"K8s": 77}
+    session.expire_all()
+    assert session.get(JobCohort, job.id).payload == winner
+    assert len(session.exec(select(JobCohort)).all()) == 1
+
+
+def test_no_resume_applicant_does_not_count_toward_pool(bare, session, mine):
+    job, me = mine
+    _pool(session, job, 4)
+    _app(
+        session,
+        job,
+        ApplicationStatus.shortlisted,
+        snapshot={"evidenced": [], "unevidenced": [], "must_have_evidence": None},
+    )
+    assert _get(bare, me).json()["cohort_used"] is False

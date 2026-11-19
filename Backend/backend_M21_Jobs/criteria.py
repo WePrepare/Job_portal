@@ -79,9 +79,7 @@ def check_parse(criteria: dict, parsed_eligibility: dict) -> list[str]:
         if not got:
             problems.append(f"Batch: you set {int(batch)}, M02 read nothing")
         elif got != [int(batch)]:
-            problems.append(
-                f"Batch: you set {int(batch)}, parsed {', '.join(str(y) for y in got)}"
-            )
+            problems.append(f"Batch: you set {int(batch)}, parsed {', '.join(str(y) for y in got)}")
 
     branches = criteria.get("branches")
     if branches:
@@ -90,8 +88,6 @@ def check_parse(criteria: dict, parsed_eligibility: dict) -> list[str]:
         if not got:
             problems.append(f"Branches: you set {', '.join(want)}, M02 read nothing")
         elif got != want:
-            problems.append(
-                f"Branches: you set {', '.join(want)}, parsed {', '.join(got)}"
-            )
+            problems.append(f"Branches: you set {', '.join(want)}, parsed {', '.join(got)}")
 
     return problems

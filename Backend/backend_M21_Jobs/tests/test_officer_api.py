@@ -1,0 +1,287 @@
+"""Officer API: post, edit, close, applicants, status changes, updates."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from ai_core.guard import identity_headers
+from ai_core.testing import assert_staff_only
+from sqlmodel import select
+
+from backend_M21_Jobs.models import (
+    Application,
+    ApplicationStatus,
+    Job,
+    JobStatus,
+    JobUpdate,
+)
+
+OFFICER_ID = uuid.uuid4()
+OFFICER = {"X-Role": "placement_officer", "X-Candidate-Id": str(OFFICER_ID)}
+STUDENT = uuid.uuid4()
+
+JD_ID = "00000000-0000-0000-0000-0000000000a1"
+PARSED = {
+    "min_cgpa": 7.0,
+    "max_backlogs_active": 0,
+    "year_of_passing": [2027],
+    "allowed_branches": ["CSE", "IT"],
+}
+CRITERIA = {"min_cgpa": 7.0, "max_backlogs": 0, "batch": 2027, "branches": ["CSE", "IT"]}
+
+
+def _body(**over):
+    body = {
+        "company_name": "Acme",
+        "title": "SDE",
+        "job_type": "full_time",
+        "location": "Pune",
+        "work_mode": "hybrid",
+        "ctc_min_lpa": 8.0,
+        "ctc_max_lpa": 12.0,
+        "batch": 2027,
+        "description": "Build things.",
+        "criteria": dict(CRITERIA),
+        "deadline": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
+    }
+    body.update(over)
+    return body
+
+
+def _job(session, **over) -> Job:
+    job = Job(
+        company_name="Acme",
+        title="SDE",
+        job_type="full_time",
+        location="Pune",
+        work_mode="hybrid",
+        criteria=dict(CRITERIA),
+        posted_by=OFFICER_ID,
+        deadline=datetime.now(UTC) + timedelta(days=7),
+        **over,
+    )
+    session.add(job)
+    session.commit()
+    return job
+
+
+def _application(session, job, status=ApplicationStatus.applied, verdicts=None) -> Application:
+    row = Application(
+        job_id=job.id,
+        candidate_id=uuid.uuid4(),
+        resume_id=uuid.uuid4(),
+        status=status,
+        consent_text_version="v1",
+        consent_at=datetime.now(UTC),
+        verdicts=verdicts,
+    )
+    session.add(row)
+    session.commit()
+    return row
+
+
+@pytest.fixture
+def matching(fake_upstream):
+    fake_upstream.jd = {"id": JD_ID, "eligibility": PARSED}
+    return fake_upstream
+
+
+def test_post_job_creates_job_and_jd(bare, session, matching):
+    r = bare.post("/v1/jobs", json=_body(), headers=OFFICER)
+    assert r.status_code == 201, r.text
+    job = session.exec(select(Job)).one()
+    assert str(job.jd_id) == JD_ID
+    assert job.status == JobStatus.open
+    assert job.posted_by == OFFICER_ID
+    name, title, _company, headers = matching.calls[0]
+    assert name == "create_jd" and title == "SDE"
+    assert headers["X-Role"] == "placement_officer"
+
+
+def test_post_job_sends_criteria_text_to_m02(bare, matching, monkeypatch):
+    from backend_M21_Jobs import upstream
+
+    seen = {}
+    real = upstream.create_jd
+
+    def spy(description, title, company=None, headers=None):
+        seen["description"] = description
+        return real(description, title, company, headers)
+
+    monkeypatch.setattr(upstream, "create_jd", spy)
+    bare.post("/v1/jobs", json=_body(), headers=OFFICER)
+    assert seen["description"].startswith("Build things.")
+    assert "Minimum 7.0 CGPA." in seen["description"]
+
+
+def test_post_job_422_on_parse_mismatch(bare, session, fake_upstream):
+    fake_upstream.jd = {"id": JD_ID, "eligibility": {**PARSED, "min_cgpa": 6.0}}
+    r = bare.post("/v1/jobs", json=_body(), headers=OFFICER)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "M02 read the criteria differently"
+    assert any("Minimum CGPA" in m for m in r.json()["mismatches"])
+
+
+def test_post_job_503_when_m02_down(bare, session, fake_upstream):
+    fake_upstream.jd = None
+    r = bare.post("/v1/jobs", json=_body(), headers=OFFICER)
+    assert r.status_code == 503
+    assert r.json() == {"detail": "Job parsing unavailable"}
+
+
+def test_post_job_stores_nothing_on_failure(bare, session, fake_upstream):
+    fake_upstream.jd = None
+    bare.post("/v1/jobs", json=_body(), headers=OFFICER)
+    fake_upstream.jd = {"id": JD_ID, "eligibility": {}}
+    bare.post("/v1/jobs", json=_body(), headers=OFFICER)
+    assert session.exec(select(Job)).all() == []
+
+
+def test_unknown_branch_code_is_422(bare, session, matching):
+    body = _body(criteria={**CRITERIA, "branches": ["CSE", "WIZARDRY"]})
+    assert bare.post("/v1/jobs", json=body, headers=OFFICER).status_code == 422
+    assert matching.calls == []
+
+
+def test_naive_deadline_and_bad_enum_are_422(bare, matching):
+    naive = _body(deadline="2030-01-01T00:00:00")
+    assert bare.post("/v1/jobs", json=naive, headers=OFFICER).status_code == 422
+    bad = _body(job_type="gig")
+    assert bare.post("/v1/jobs", json=bad, headers=OFFICER).status_code == 422
+
+
+def test_patch_job_edits_title_without_reparse(bare, session, fake_upstream):
+    job = _job(session)
+    r = bare.patch(f"/v1/jobs/{job.id}", json={"title": "SDE II"}, headers=OFFICER)
+    assert r.status_code == 200
+    session.refresh(job)
+    assert job.title == "SDE II"
+    assert fake_upstream.calls == []
+
+
+def test_patch_criteria_reparses_and_reassigns(bare, session, matching):
+    job = _job(session)
+    new_jd = "00000000-0000-0000-0000-0000000000b2"
+    matching.jd = {"id": new_jd, "eligibility": {**PARSED, "min_cgpa": 8.0}}
+    new = {**CRITERIA, "min_cgpa": 8.0}
+    r = bare.patch(f"/v1/jobs/{job.id}", json={"criteria": new}, headers=OFFICER)
+    assert r.status_code == 200, r.text
+    session.refresh(job)
+    assert job.criteria["min_cgpa"] == 8.0
+    assert str(job.jd_id) == new_jd
+
+
+def test_patch_criteria_mismatch_changes_nothing(bare, session, matching):
+    job = _job(session)
+    r = bare.patch(
+        f"/v1/jobs/{job.id}", json={"criteria": {**CRITERIA, "min_cgpa": 9.0}}, headers=OFFICER
+    )
+    assert r.status_code == 422
+    session.refresh(job)
+    assert job.criteria["min_cgpa"] == 7.0
+    matching.jd = None
+    r = bare.patch(f"/v1/jobs/{job.id}", json={"description": "New"}, headers=OFFICER)
+    assert r.status_code == 503
+    session.refresh(job)
+    assert job.description == ""
+
+
+def test_close_job_is_soft(bare, session, fake_upstream):
+    job = _job(session)
+    assert bare.post(f"/v1/jobs/{job.id}/close", headers=OFFICER).status_code == 200
+    session.refresh(job)
+    assert job.status == JobStatus.closed
+    assert session.get(Job, job.id) is not None
+
+
+def test_close_round_sets_timestamp_and_keeps_statuses(bare, session):
+    job = _job(session)
+    row = _application(session, job)
+    assert bare.post(f"/v1/jobs/{job.id}/close-round", headers=OFFICER).status_code == 200
+    session.refresh(job)
+    session.refresh(row)
+    assert job.round_closed_at is not None and job.round_closed_at.tzinfo is not None
+    assert job.status == JobStatus.open
+    assert row.status == ApplicationStatus.applied
+
+
+def test_status_transition_rules(bare, session):
+    job = _job(session)
+    row = _application(session, job)
+    url = f"/v1/applications/{row.id}/status"
+    assert bare.patch(url, json={"status": "offer"}, headers=OFFICER).status_code == 409
+    for nxt in ("shortlisted", "interview", "offer"):
+        assert bare.patch(url, json={"status": nxt}, headers=OFFICER).status_code == 200
+    assert bare.patch(url, json={"status": "rejected"}, headers=OFFICER).status_code == 409
+    assert bare.patch(url, json={"status": "withdrawn"}, headers=OFFICER).status_code == 409
+
+
+def test_status_change_creates_update(bare, session):
+    job = _job(session)
+    row = _application(session, job)
+    url = f"/v1/applications/{row.id}/status"
+    bare.patch(url, json={"status": "shortlisted"}, headers=OFFICER)
+    (update,) = session.exec(select(JobUpdate)).all()
+    assert update.job_id == job.id
+    assert "SDE" in update.text and "shortlisted" in update.text
+    assert str(row.candidate_id) not in update.text
+
+
+def test_post_job_update(bare, session):
+    job = _job(session)
+    url = f"/v1/jobs/{job.id}/updates"
+    assert bare.post(url, json={"text": "Test on Friday"}, headers=OFFICER).status_code == 201
+    assert session.exec(select(JobUpdate)).one().text == "Test on Friday"
+    assert bare.post(url, json={"text": ""}, headers=OFFICER).status_code == 422
+    assert bare.post(url, json={"text": "x" * 501}, headers=OFFICER).status_code == 422
+
+
+def test_applicants_hide_fit_analysis(bare, session):
+    from backend_M21_Jobs.models import FitAnalysis
+
+    job = _job(session)
+    verdicts = [{"rule": "min_cgpa", "verdict": "pass"}]
+    row = _application(session, job, verdicts=verdicts)
+    session.add(FitAnalysis(application_id=row.id, payload={"secret": "analysis"}))
+    row.evidence_snapshot = {"evidence": "private"}
+    session.add(row)
+    session.commit()
+    r = bare.get(f"/v1/jobs/{job.id}/applicants", headers=OFFICER)
+    assert r.status_code == 200
+    (item,) = r.json()
+    assert set(item) == {
+        "application_id",
+        "candidate_id",
+        "resume_id",
+        "status",
+        "applied_at",
+        "verdicts",
+    }
+    assert item["verdicts"] == verdicts
+    assert "analysis" not in r.text and "private" not in r.text
+
+
+def test_applicants_makes_no_upstream_calls(bare, session, fake_upstream):
+    job = _job(session)
+    _application(session, job)
+    assert bare.get(f"/v1/jobs/{job.id}/applicants", headers=OFFICER).status_code == 200
+    assert fake_upstream.calls == []
+
+
+def test_unknown_job_or_application_is_404(bare, fake_upstream):
+    ghost = uuid.uuid4()
+    assert bare.post(f"/v1/jobs/{ghost}/close", headers=OFFICER).status_code == 404
+    r = bare.patch(f"/v1/applications/{ghost}/status", json={"status": "rejected"}, headers=OFFICER)
+    assert r.status_code == 404
+
+
+def test_officer_routes_refuse_students(bare):
+    from backend_M21_Jobs.app import app
+
+    gated = assert_staff_only(bare, app, expect_at_least=7)
+    assert ("POST", "/v1/jobs") in gated
+    assert ("GET", "/v1/jobs/{job_id}/applicants") in gated
+    r = bare.get(f"/v1/jobs/{uuid.uuid4()}/applicants", headers=identity_headers(STUDENT))
+    assert r.status_code == 403

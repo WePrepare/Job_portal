@@ -110,6 +110,10 @@ class Application(SQLModel, table=True):
     consent_text_version: str
     consent_at: datetime = _dt()
     applied_at: datetime = _dt(default_factory=_utcnow)
+    #: M02 verdicts at Apply time (list of dicts). What an officer sees.
+    verdicts: list | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    #: Consent-only evidence snapshot, written at Apply time. Never shown to officers.
+    evidence_snapshot: dict | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
 
 
 class SavedJob(SQLModel, table=True):

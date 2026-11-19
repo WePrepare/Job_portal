@@ -138,3 +138,19 @@ def test_application_rejects_invalid_status():
     data["status"] = "hired"
     with pytest.raises(ValidationError):
         Application.model_validate(data)
+
+
+def test_ensure_schema_adds_application_json_columns_to_an_old_db():
+    from sqlalchemy import inspect, text
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import create_engine
+
+    from backend_M21_Jobs.schema import ensure_schema
+
+    engine = create_engine("sqlite://", poolclass=StaticPool)
+    with engine.begin() as c:
+        c.execute(text("CREATE TABLE m21_application (id CHAR(32) PRIMARY KEY)"))
+    changes = ensure_schema(engine)
+    cols = {c["name"] for c in inspect(engine).get_columns("m21_application")}
+    assert {"verdicts", "evidence_snapshot"} <= cols
+    assert "m21_application.verdicts" in changes

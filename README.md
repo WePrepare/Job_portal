@@ -1,6 +1,6 @@
 # M22 - Jobs
 
-Part of the [AI Interviewer](https://github.com/MNEMOS-PREP) platform. This
+Part of the [AI Interviewer](https://github.com/WePrepare) platform. This
 repo holds one module: job postings from the placement cell, student
 applications, and a "How your profile compares" analysis for each application
 a student was not shortlisted for.

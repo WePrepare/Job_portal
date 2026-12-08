@@ -13,6 +13,6 @@
     "preview": "vite preview --port 5222"
   },
   "dependencies": {
-    "@ai/core": "github:MNEMOS-PREP/Platform_Core#v0.13.0"
+    "@ai/core": "github:WePrepare/Platform_Core#v0.13.0"
   }
 }

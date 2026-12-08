@@ -1,20 +1,20 @@
 {
   "module": "M22",
   "name": "Jobs",
-  "repo": "https://github.com/MNEMOS-PREP/Job_portal",
+  "repo": "https://github.com/WePrepare/Job_portal",
   "ports": {
     "backend": 8122,
     "frontend": 5222
   },
   "core": {
-    "repo": "https://github.com/MNEMOS-PREP/Platform_Core",
+    "repo": "https://github.com/WePrepare/Platform_Core",
     "version": "v0.12.0"
   },
   "depends_on": [
     {
       "module": "M02",
       "name": "JD Parser & Coverage Planner",
-      "repo": "https://github.com/MNEMOS-PREP/jd-parser-coverage",
+      "repo": "https://github.com/WePrepare/jd-parser-coverage",
       "reason": "parses posted criteria and decides eligibility; M22 never reimplements the matcher",
       "on_missing": "Eligibility - needs M02 JD Parser. Jobs can be browsed, but eligibility shows as not assessed.",
       "base_url": "http://127.0.0.1:8102",
@@ -24,7 +24,7 @@
     {
       "module": "M01",
       "name": "Resume Ingestion",
-      "repo": "https://github.com/MNEMOS-PREP/resume-ingestion",
+      "repo": "https://github.com/WePrepare/resume-ingestion",
       "reason": "the student's parsed resume, which applications and fit analysis read",
       "on_missing": "Resume - needs M01 Resume Ingestion. Applying and fit analysis are unavailable until it is running.",
       "base_url": "http://127.0.0.1:8101",
@@ -34,7 +34,7 @@
     {
       "module": "M04",
       "name": "Skill Graph & MNEMOS Memory",
-      "repo": "https://github.com/MNEMOS-PREP/Memory",
+      "repo": "https://github.com/WePrepare/Memory",
       "reason": "not called by M22 directly: skill coverage reaches the fit analysis through M02, which reads M04 itself",
       "on_missing": "Skill coverage - M02 needs M04 Skill Graph for it. Without it the fit score uses the resume evidence only.",
       "base_url": "http://127.0.0.1:8104",
@@ -44,7 +44,7 @@
     {
       "module": "M15",
       "name": "Company Guider",
-      "repo": "https://github.com/MNEMOS-PREP/Company_Guider",
+      "repo": "https://github.com/WePrepare/Company_Guider",
       "reason": "what the company actually asks, linked from a posting",
       "on_missing": "Company page - needs M15 Company Guider. Everything else on the posting is unaffected.",
       "base_url": "http://127.0.0.1:8115",

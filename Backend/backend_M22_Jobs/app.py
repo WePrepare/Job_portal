@@ -13,6 +13,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from ai_core.db import create_all, engine
+from ai_core.signed_identity import install_from_env
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -27,6 +28,10 @@ log = logging.getLogger("uvicorn.error")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # With IDENTITY_SECRET set (the shell's), only the shell's signed X-Identity names
+    # a caller; X-Role and X-Candidate-Id no longer do (FINDINGS B2). A deployment sets
+    # AI_REQUIRE_SIGNED_IDENTITY=1 so a missing secret stops the boot, here, loudly.
+    install_from_env()
     # create_all() creates missing TABLES only; ensure_schema() adds columns a
     # model gained since an older dev.db was made. Additive only - see schema.py.
     create_all()

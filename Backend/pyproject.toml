@@ -16,7 +16,7 @@ dependencies = [
     # Shared platform foundation. PINNED BY TAG on purpose: tracking main is
     # how you get a surprise breakage on a Tuesday. Bump deliberately, run the
     # tests, commit the bump.
-    "ai-core @ git+https://github.com/WePrepare/Platform_Core@v0.12.0#subdirectory=python",
+    "ai-core @ git+https://github.com/WePrepare/Platform_Core@v0.46.1#subdirectory=python",
 ]
 
 [project.optional-dependencies]
